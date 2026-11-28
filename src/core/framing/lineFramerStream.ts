@@ -27,6 +27,12 @@ export interface BTPLineFramerStreamOptions {
    * and drops them, and lets no more lines in.
    */
   onRefused?: () => void;
+  /**
+   * With `admit`: how fast a line, once let in, must arrive. It has `graceMs`, and a millisecond
+   * more for every `minBytesPerSecond / 1000` bytes it has sent. Slower, and `onTooSlow` is called,
+   * once, and nothing more is taken: a peer cannot hold a line's place by sending a byte at a time.
+   */
+  pace?: { graceMs: number; minBytesPerSecond: number; onTooSlow: () => void };
 }
 
 /**
@@ -45,9 +51,40 @@ export function lineFramerStream<T>(
     told = true;
     options.onOverflow?.();
   };
-  // Whether the line being read was let in; once one is refused, no more are.
+  // Whether the line being read was let in; once one is refused, or too slow, no more are.
   let open = false;
   let refused = false;
+
+  // The line being read: when it was let in, how much of it has come, and when it is due.
+  const { pace } = options;
+  let startedAt = 0;
+  let sent = 0;
+  let due: NodeJS.Timeout | undefined;
+  const stopClock = (): void => {
+    clearTimeout(due);
+    due = undefined;
+  };
+  const wind = (): void => {
+    if (!pace) return;
+    stopClock();
+    const allowed = pace.graceMs + (sent * 1000) / pace.minBytesPerSecond;
+    due = setTimeout(
+      () => {
+        due = undefined;
+        // Not reading is this side's doing, never the peer's: its clock starts again.
+        if (stream.isPaused() || stream.readableLength >= stream.readableHighWaterMark) {
+          startedAt = Date.now();
+          sent = 0;
+          wind();
+          return;
+        }
+        refused = true;
+        pace.onTooSlow();
+      },
+      Math.max(0, startedAt + allowed - Date.now()),
+    );
+    due.unref();
+  };
 
   /** `chunk` a line at a time, each line let in before its first byte reaches the framer. */
   const take = async (
@@ -64,19 +101,26 @@ export function lineFramerStream<T>(
           return;
         }
         open = true;
+        startedAt = Date.now();
+        sent = 0;
       }
       const end = rest.indexOf(framer.delimiter);
-      for (const line of framer.push(end === -1 ? rest : rest.subarray(0, end + 1))) {
-        stream.push(line);
-      }
+      const piece = end === -1 ? rest : rest.subarray(0, end + 1);
+      for (const line of framer.push(piece)) stream.push(line);
       tell();
-      if (end === -1) return;
+      if (end === -1) {
+        sent += piece.length;
+        if (framer.overflowed) stopClock();
+        else wind();
+        return;
+      }
+      stopClock();
       open = false;
       rest = rest.subarray(end + 1);
     }
   };
 
-  return new Transform({
+  const stream = new Transform({
     readableObjectMode: true,
     transform(chunk: Uint8Array, _encoding, callback) {
       if (!admit) {
@@ -88,8 +132,11 @@ export function lineFramerStream<T>(
       take(this, chunk, admit).then(() => callback(), callback);
     },
     flush(callback) {
+      stopClock();
       for (const line of framer.end()) this.push(line);
       callback();
     },
   });
+  stream.on('close', stopClock);
+  return stream;
 }

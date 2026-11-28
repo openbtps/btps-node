@@ -99,6 +99,19 @@ export interface BtpsServerOptions {
    */
   maxArtifactsWaiting?: number;
   /**
+   * Since 1.2: how long an artifact, once it has a place, may take to arrive before its pace counts,
+   * in ms. Default 30000, minimum 1000. See `minArtifactBytesPerSecond`.
+   */
+  artifactReadGraceMs?: number;
+  /**
+   * Since 1.2: the slowest an artifact may arrive once its grace is spent: it has
+   * `artifactReadGraceMs`, and a millisecond more for every `minArtifactBytesPerSecond / 1000` bytes
+   * it has sent. Slower, and its connection is closed and its place freed, so a peer cannot hold a
+   * place by sending a byte at a time. Time the server itself stops reading is never counted.
+   * Default 65536 (64 KB/s), minimum 1024.
+   */
+  minArtifactBytesPerSecond?: number;
+  /**
    * Since 1.2: how many attachments a document this server reads may carry: one number for every
    * type, or one per type (`{ letter: 100, agreement: 100 }`), the rest at 20. Default 20 of each,
    * minimum 20 (every receiver takes that many, so a sender within it is never refused), at most
