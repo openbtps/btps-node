@@ -396,6 +396,8 @@ default and at least 1 MB), and `maxArtifactsInFlight` is 2 by default (in
 | `maxInFlightPerConnection`   | 32                | 1         | how many requests one connection may have handled at once                                        |
 | `maxArtifactsInFlight`       | 2                 | 1         | since 1.2: how many artifacts the whole server may read and handle at once                       |
 | `maxArtifactsWaiting`        | 100               | 0         | since 1.2: how many artifacts may wait for a place                                               |
+| `artifactReadGraceMs`        | 30,000 (30 s)     | 1,000     | since 1.2: how long an artifact with a place may take before its pace counts                     |
+| `minArtifactBytesPerSecond`  | 65,536 (64 KB/s)  | 1,024     | since 1.2: the slowest an artifact with a place may arrive, in bytes a second                    |
 | `maxConsecutiveInvalidLines` | 10                | 1         | since 1.2: how many lines in a row one connection may send that the server cannot read           |
 | `retiredKeyGraceSeconds`     | 86,400 (1 day)    | 0         | since 1.2: how long a key rotated away as planned still signs (see Key Rotation)                 |
 | `keyChainMaxCacheSeconds`    | 300 (5 minutes)   | 0         | since 1.2: the longest a key chain is trusted from a cache: the worst-case revocation delay      |
@@ -458,6 +460,30 @@ connection, and counts an artifact only once it has been read whole.
 `maxArtifactsInFlight` bounds the whole server, and counts an artifact before
 it is read.
 
+An artifact with a place must also keep arriving. Without a deadline, a peer
+could start an artifact and then send one byte every few seconds:
+`connectionTimeoutMs` would keep resetting, so it would hold its place
+indefinitely, and two such peers could hold both of a default server's places.
+Since 1.2, an artifact has `artifactReadGraceMs` (30 seconds by default), plus a
+millisecond more for every `minArtifactBytesPerSecond / 1000` bytes it has
+sent (64 KB a second by default). Once the grace is spent, it must arrive at
+least at that pace. At the defaults, a 64 MB artifact has 30 seconds plus about
+1,024 seconds, and an honest sender on any normal link finishes long before.
+A slower one is answered `BTP_ERROR_SOCKET_TIMEOUT` (408), its connection is
+destroyed, and its place goes to the next waiting artifact. Time the server
+itself stops reading (at `maxInFlightPerConnection`, or with its read buffer
+full) is never counted against the sender: the clock starts again. An artifact
+that arrives whole in one read is not timed, nor is one waiting for a place,
+since nothing of it is read. Either setting, when not a whole number, is warned
+about and its default is used, and below its minimum (1,000 ms and 1,024 bytes
+a second) is warned about and the minimum is used.
+
+This stops one peer holding places by sending slowly. It is not a defence
+against a flood from many addresses: that is the network's job (a firewall,
+connection limits per address at the load balancer, the hosting provider's
+DDoS protection, autoscaling). A provider's own rate limits per sender still
+apply once an artifact is read.
+
 **For senders.** A 503 means the receiver is busy: send the same artifact
 again later. A provider's outbox, which retries, does this.
 
@@ -478,8 +504,9 @@ The exported defaults are `DEFAULT_MAX_ARTIFACT_SIZE_KB`,
 `MIN_MAX_ARTIFACT_SIZE_KB`, `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`,
 `MIN_MAX_ARTIFACT_AGE_SECONDS`, `DEFAULT_CONNECTION_TIMEOUT_MS`,
 `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION`, `MIN_MAX_IN_FLIGHT_PER_CONNECTION` and,
-since 1.2, `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT` and
-`DEFAULT_MAX_ARTIFACTS_WAITING`, from `@btps/sdk/server/core`.
+since 1.2, `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`, `DEFAULT_MAX_ARTIFACTS_WAITING`,
+`DEFAULT_ARTIFACT_READ_GRACE_MS` and `DEFAULT_MIN_ARTIFACT_BYTES_PER_SECOND`,
+from `@btps/sdk/server/core`.
 
 #### Large documents
 
