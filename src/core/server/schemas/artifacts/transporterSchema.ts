@@ -110,11 +110,11 @@ export const BtpTransporterArtifactBaseSchema = z.object({
 type TransporterEnvelope = z.infer<typeof BtpTransporterArtifactBaseSchema>;
 
 /**
- * Since 1.2: what a trust request owes for the details it asks, and does not give. You give
- * what you ask for, a date of birth and a registration number swapping between kinds; empty
- * when it gives all it owes. Every request from an organisation is held to it on arrival. A
- * person's is held to it unless the receiver is an organisation (the receiving server knows,
- * from its `entityTypeOf` option): a person asking an organisation gives nothing in return.
+ * Since 1.2: the details a trust request asks for and does not give in return, counting a date
+ * of birth and a registration number as each other's return between a person and an
+ * organisation; empty when it gives back all it asks for. BTPS holds no request to it: whether a
+ * request must give back what it asks is its receiver's decision, its platform's or its user's.
+ * A platform that holds requests to a rule of its own reads it here, in `onIncomingArtifact`.
  */
 export function detailsOwed(
   permissions: readonly { name: string }[],
@@ -174,13 +174,8 @@ function permissionEnvelopeProblems(data: TransporterEnvelope): [string, string]
   if (data.granted && !entityType) {
     problems.push(['entityType', 'entityType comes with granted']);
   }
-  if (data.permissions && entityType === 'organisation') {
-    // An organisation gives what it asks for, to anyone. A person's request is held to it by
-    // the receiving server, which alone knows what the receiver is (detailsOwed).
-    for (const { asked, owed } of detailsOwed(data.permissions, entityType, data.given)) {
-      problems.push(['given', `asks for ${asked} without giving ${owed}`]);
-    }
-  }
+  // What a request gives back for what it asks is its receiver's to judge, never BTPS's
+  // (detailsOwed). A kind's own detail is a fact, though: a person has no registration number.
   if (other && data.given?.includes(other)) {
     problems.push(['given', `a ${entityType} never gives ${other}`]);
   }

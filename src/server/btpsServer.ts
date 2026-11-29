@@ -72,14 +72,12 @@ import type {
   BTPAuthReqDoc,
   BTPControlArtifact,
   BTPDelegation,
-  BTPEntityType,
   BTPIdentityLookupRequest,
   BTPIdentityResDoc,
   BTPServerResponse,
   BTPStatus,
   BTPTransporterArtifact,
 } from '@core/server/types.js';
-import { detailsOwed } from '@core/server/schemas/artifacts/transporterSchema.js';
 import {
   boundViewResultOf,
   type BTPBoundViewResult,
@@ -214,8 +212,6 @@ export class BtpsServer {
   private readonly maxConsecutiveInvalidLines: number;
   private readonly maxArtifactAgeSeconds: number;
   private readonly keyResolver?: BtpsKeyResolver;
-  /** Since 1.2: what each of this server's identities is, as its platform says. */
-  private readonly entityTypeOf?: BtpsServerOptions['entityTypeOf'];
   /** Since 1.2: how a sender's, a delegator's and an attestor's key is checked against its key chain. */
   private readonly keyChains: BTPKeyChainCheck;
   /** Since 1.2: what `on(…)` tells its listeners, apart from the artifact handlers. */
@@ -243,7 +239,6 @@ export class BtpsServer {
     this.tlsOptions = options.tlsOptions;
     this.trustStore = options.trustStore;
     this.identityStore = options.identityStore;
-    this.entityTypeOf = options.entityTypeOf;
     this.connectionTimeoutMs = resolveConnectionTimeoutMs(options.connectionTimeoutMs);
     this.maxArtifactSizeKb = resolveMaxArtifactSizeKb(options.maxArtifactSizeKb);
     this.maxInFlightPerConnection = resolveMaxInFlightPerConnection(
@@ -1520,8 +1515,6 @@ export class BtpsServer {
     }
 
     if (artifact.type === 'TRUST_REQ') {
-      const owes = await this.detailsOwedByPerson(artifact);
-      if (owes) return { isTrusted: false, error: owes };
       const { isValid, error } = validateTrustRequest(trustRecord, artifact);
       return { isTrusted: isValid, error };
     } else {
@@ -1541,30 +1534,6 @@ export class BtpsServer {
     }
   }
 
-  /**
-   * Since 1.2: a person's trust request that asks for details without giving its own. It is
-   * refused unless its receiver is an organisation, as `entityTypeOf` says: a person asking an
-   * organisation gives nothing in return. A receiver this server cannot say is held to be a
-   * person. An organisation's request is held to it by the schema, whoever receives it.
-   */
-  private async detailsOwedByPerson(
-    artifact: BTPTransporterArtifact,
-  ): Promise<BTPErrorException | undefined> {
-    const { permissions, entityType, given } = artifact;
-    if (!permissions || entityType !== 'person') return undefined;
-    const [first] = detailsOwed(permissions, entityType, given);
-    if (!first) return undefined;
-    let receiver: BTPEntityType | undefined;
-    try {
-      receiver = await this.entityTypeOf?.(artifact.to);
-    } catch {
-      receiver = undefined;
-    }
-    if (receiver === 'organisation') return undefined;
-    return new BTPErrorException(BTP_ERROR_VALIDATION, {
-      cause: `asks for ${first.asked} without giving ${first.owed}`,
-    });
-  }
 
   /**
    * A trust records how the documents and events sent over it travel:

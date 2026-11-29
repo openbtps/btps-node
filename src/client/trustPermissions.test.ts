@@ -116,11 +116,10 @@ describe("a device's trust request with permissions", () => {
     );
   });
 
-  it('is refused before it goes when it does not give what it asks for', async () => {
+  it('goes when it does not give back what it asks for: whether that is enough is its receiver’s to decide', async () => {
     const { payload, error } = await build('trust.request', request, { ...asking, given: [] });
-    expect(payload).toBeUndefined();
-    expect(error?.code).toBe('BTP_ERROR_VALIDATION');
-    expect(error?.cause).toMatch(/without giving detail:email/);
+    expect(error).toBeUndefined();
+    expect(payload).toMatchObject({ type: 'TRUST_REQ', given: [] });
   });
 
   it('is refused without entityType', () => {
