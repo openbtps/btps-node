@@ -83,8 +83,7 @@ The `BtpsServer` class accepts the following options:
 | `minArtifactBytesPerSecond`  | `number`                | No       | Since 1.2: the slowest an artifact may arrive, in bytes a second, once its grace is spent; slower is answered 408 (default: 65536, minimum: 1024)                      |
 | `keyResolver`                | `BtpsKeyResolver`       | No       | Since 1.2: finds every key the server checks, in place of its own lookup (DNS, then the identity's host), so you can cache them                                       |
 | `maxConsecutiveInvalidLines` | `number`                | No       | Since 1.2: unreadable lines in a row before the connection is ended (default: 10)                                                                                     |
-| `retiredKeyGraceSeconds`     | `number`                | No       | Since 1.2: how long a key rotated away as planned still signs (default: 86400)                                                                                        |
-| `keyChainMaxCacheSeconds`    | `number`                | No       | Since 1.2: the longest a key chain is trusted from a cache (default: 300)                                                                                             |
+| `keyChainCacheSeconds`       | `number`                | No       | Since 1.2: how long others may keep your own identities' key chains, given on each lookup answer as `maxCacheSeconds` (default: 300, maximum: 3600)                   |
 | `maxAttachments`             | `BTPAttachmentLimits`   | No       | Since 1.2: attachments a `1.2.0` document may carry here, one number or one for each type (default: 20 of each, minimum: 20, maximum: 1000)                          |
 
 Every option, with its details: [BtpsServerOptions](../sdk/typesAndInterfaces.md#btpsserveroptions).
@@ -94,6 +93,15 @@ Since 1.2, every server takes artifacts up to 64 MB, about 30 MB of files once e
 Receiving documents with more than 20 attachments: every receiver takes 20 of each type, and `maxAttachments` takes more, up to 1000. The server counts an unencrypted document's attachments on arrival; an encrypted one is counted where it is opened, so give `decryptVerify` the same number ([Attachments](../protocol/specifications/limits.md#attachments)).
 
 Since 1.2, the server signs every answer it gives, errors and refusals included, as `serverIdentity` under its `selector`. Nothing turns it off. So whoever it answers can tell the answer is the server's, and a device that requires it (`requireSignedBy`) refuses any other ([Signed answers](../features/devices.md#signed-answers-and-a-device-that-requires-them)). Without `selector`, the server throws `INVALID_CONFIG` when it is built. A PEM key held in memory signs at once; a `signer` is awaited for each answer, so keep the server's key where signing is cheap.
+
+Since 1.2, the server also says how long others may keep the key chains of its own identities: `keyChainCacheSeconds`, given as `maxCacheSeconds` on every `1.2.0` identity-lookup answer that carries a chain. It is the longest a revocation of one of your keys takes to reach receivers. The default is 300 and the most 3600. A value above 3600 is warned about and used as 3600; a negative or fractional one is warned about and the default used. Neither stops the server. How long a key rotated away as planned still signs is not a server option: it is in the rotation record (`oldKeyValidSeconds`). See [Who decides](../features/keyRotation.md#who-decides).
+
+```js
+const server = new BtpsServer({
+  // ...
+  keyChainCacheSeconds: 600, // others keep your identities' key chains for at most 10 minutes
+});
+```
 
 **Example:**
 

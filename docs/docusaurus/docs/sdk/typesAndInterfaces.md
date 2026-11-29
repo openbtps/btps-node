@@ -37,8 +37,7 @@ interface BtpsServerOptions {
   artifactReadGraceMs?: number; // since 1.2
   minArtifactBytesPerSecond?: number; // since 1.2
   maxConsecutiveInvalidLines?: number; // since 1.2
-  retiredKeyGraceSeconds?: number; // since 1.2
-  keyChainMaxCacheSeconds?: number; // since 1.2
+  keyChainCacheSeconds?: number; // since 1.2
   maxAttachments?: BTPAttachmentLimits; // since 1.2
 }
 ```
@@ -62,8 +61,7 @@ interface BtpsServerOptions {
 - `artifactReadGraceMs`: Optional, since 1.2. How long an artifact, once it has a place (`maxArtifactsInFlight`), may take before its pace counts, in ms (default: 30000, that is 30 seconds, minimum: 1000). See `minArtifactBytesPerSecond`
 - `minArtifactBytesPerSecond`: Optional, since 1.2. The slowest an artifact with a place may arrive once its grace is spent, in bytes a second (default: 65536, that is 64 KB/s, minimum: 1024). It has `artifactReadGraceMs`, plus a millisecond more for every `minArtifactBytesPerSecond / 1000` bytes it has sent: at the defaults, a 64 MB artifact has 30 seconds plus about 1,024 seconds. Slower, and it is answered `BTP_ERROR_SOCKET_TIMEOUT` (408), its connection is destroyed, and its place goes to the next waiting artifact. Without it, a peer could start an artifact and send a byte every few seconds, resetting `connectionTimeoutMs` each time, and hold a place indefinitely. Time the server itself stops reading (`maxInFlightPerConnection`, or its read buffer full) is never counted against the sender: the clock starts again. An artifact that arrives whole in one read is not timed, nor is one waiting for a place. For either setting, a value that is not a whole number logs a warning and the default is used, and one below the minimum logs a warning and the minimum is used
 - `maxConsecutiveInvalidLines`: Optional, since 1.2. How many lines in a row one connection may send that the server cannot read; it answers the last and ends the connection (default: 10, minimum: 1)
-- `retiredKeyGraceSeconds`: Optional, since 1.2. How long a key its identity rotated away from as planned still signs for this server (default: 86400, one day). A key rotated with immediate expiry gets none: it is refused with `BTP_ERROR_KEY_REVOKED`, and one past its grace with `BTP_ERROR_KEY_RETIRED`. See [Key rotation](../features/keyRotation.md)
-- `keyChainMaxCacheSeconds`: Optional, since 1.2. The longest the server trusts an identity's key chain from a cache, and so the longest a revoked key can still be taken (default: 300). A `keyResolver` with `resolveKeyChain` keeps its own cache, and must honour it
+- `keyChainCacheSeconds`: Optional, since 1.2. How long, in seconds, others may keep the key chains of this server's own identities: the server gives it as `maxCacheSeconds` on every `1.2.0` identity-lookup answer that carries a chain. It is the longest a revocation of one of its keys takes to reach receivers (default: 300, minimum: 0, maximum: 3600). A value above 3600 logs a warning and 3600 is used; a value that is not a whole number of 0 or more logs a warning and the default is used. Neither stops the server. How long a key rotated away as planned still signs is not set here: its owner gives it in the rotation record (`oldKeyValidSeconds`). How long this server keeps others' chains is each chain's own `maxCacheSeconds`. See [Who decides](../features/keyRotation.md#who-decides)
 - `maxAttachments`: Optional, since 1.2. How many attachments a `1.2.0` document may carry here: one number for every type, or one for each type, the rest at 20 ([BTPAttachmentLimits](#btpattachmentlimits-and-btpattachingdocumenttype)). Default 20 of each, minimum 20, maximum 1000. Every receiver takes 20, so a sender that sends no more is never refused for its count. A value below 20 or not a whole number logs a warning and 20 is used, and one above 1000 logs a warning and 1000 is used. Past it, the artifact is answered `BTP_ERROR_VALIDATION` (400), for example `a letter may carry at most 20 attachments here; it carries 21`. Only an unencrypted document is counted here: an encrypted one is counted where it is opened, with `decryptVerify`'s `maxAttachments`. See [Attachments](../protocol/specifications/limits.md#attachments)
 
 The provider's own limit on details requests is middleware, since 1.2: `detailsRequestLimit` (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)).
@@ -1313,6 +1311,7 @@ const keyResolver: BtpsKeyResolver = {
 - **Keys outlive rotations.** A cached key outlives a rotation by up to the time it is kept, so keep it no longer than a sender's key is expected to stay published after it rotates.
 - **Don't cache a miss for long, or at all.** Otherwise a key published after the lookup stays "not found" for as long as the miss is kept.
 - **Without `from`, signature keys are DNS's alone.** A server given a resolver asks it in place of its own lookup. A resolver that wraps `createDefaultKeyResolver()` without `from` finds no signature key that is not in DNS, and a signature by a hosted identity is refused (`BTP_ERROR_RESOLVE_PUBKEY`).
+- **A chain is kept no longer than its answer says.** A resolver with `resolveKeyChain` that caches keeps each chain no longer than its answer's `maxCacheSeconds`, its owner's host's say: 300 when the answer has none, never over 3600. It may keep it less. `createDefaultKeyResolver({ from })` does this, keeps none when it is 0, and keeps a "no chain to be had" answer for 300 seconds.
 - **With `from`, a miss to encrypt to asks the host twice.** On a client, wrapping `createDefaultKeyResolver({ from })` makes the resolver ask the receiver's host itself, and then BTPS asks it again when the resolver returns nothing. A receiver whose key is in neither place is then asked twice.
 
 ### BTPSigningKey and BTPDecryptionKey
@@ -2861,7 +2860,7 @@ type BTPKeyRotation = {
   at: string;
   prev: string | null; // keyChainRecordHash of the record before, null for the first
 } & (
-  | { expiry: 'planned' }
+  | { expiry: 'planned'; oldKeyValidSeconds?: number } // the old key's grace: 0 to 604800, 86400 when absent
   | { expiry: 'immediate'; compromisedSince: string; reason: BTPKeyExpiryReason }
 );
 
@@ -2892,6 +2891,7 @@ type BTPKeyChainKey = {
   validFrom?: string;
   validUntil?: string;
   rotatedAway?: 'planned' | 'immediate';
+  graceSeconds?: number; // rotated away as planned: its rotation's oldKeyValidSeconds, when given
   compromisedSince?: string;
   reason?: BTPKeyExpiryReason;
   expiredAt?: string;
@@ -2902,7 +2902,12 @@ type BTPKeyChainDns = { kind: 'hostOnly' } | { kind: 'published'; fingerprints: 
 
 // What asking an identity's host for its chain gave (BtpsClient.lookupKeyChain)
 type BTPKeyChainLookup =
-  | { status: 'chain'; records: BTPKeyChainRecord[]; answer?: BTPServerResponse }
+  | {
+      status: 'chain';
+      records: BTPKeyChainRecord[];
+      answer?: BTPServerResponse;
+      maxCacheSeconds?: number; // how long the answer lets it be kept, when it says
+    }
   | { status: 'unavailable'; reason: string }
   | { status: 'invalid'; reason: string };
 

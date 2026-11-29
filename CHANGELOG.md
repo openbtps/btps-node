@@ -894,16 +894,30 @@ verifierServesSender, verifierIsOperator }` and refuses nothing. Only one who
   [Key Rotation](https://www.openbtps.org/docs/next/protocol/specifications/key-rotation).
 - **Keys checked against their chain on arrival.** A server asks the
   sender's host for its key chain (the sender's, a delegator's, an
-  attestor's) and refuses a key rotated away as planned past
-  `retiredKeyGraceSeconds` (default a day) with `BTP_ERROR_KEY_RETIRED`, and
-  an expired key at once, whatever the artifact's time, with
-  `BTP_ERROR_KEY_REVOKED`, though DNS still has it. A chain is kept for at
-  most `keyChainMaxCacheSeconds` (default 300): the longest a revoked key can
-  still be taken. A host that cannot be reached, or speaks 1.1, leaves the
-  key to DNS, as in 1.1; so a provider removes an expired key's DNS record at
-  once. `BtpsClient.lookupKeyChain` asks a host for a chain, with the
-  operator's signed `answer` it came in, and a `keyResolver` may give chains
-  (`resolveKeyChain`), kept no longer than `keyChainMaxCacheSeconds`.
+  attestor's) and refuses a key rotated away as planned past its grace with
+  `BTP_ERROR_KEY_RETIRED`, and an expired key at once, whatever the
+  artifact's time, with `BTP_ERROR_KEY_REVOKED`, though DNS still has it.
+  Both times are the key's owner's, never the receiver's, so an artifact is
+  taken or refused the same way everywhere. The grace is in the signed
+  rotation record: a planned rotation may give `oldKeyValidSeconds` (0 to
+  604800, 7 days; a day when it gives none; refused on an immediate
+  rotation), and the verified chain's key carries it as `graceSeconds`. How
+  long a chain may be kept is the owner's host's: its server option
+  `keyChainCacheSeconds` (default 300, at most 3600; a value above is used as
+  3600, one that is not a whole number of 0 or more as 300, each with a
+  warning), which it gives as `maxCacheSeconds` on every `1.2.0` lookup answer
+  that carries a chain. That is the longest a revoked key can still be taken.
+  `DEFAULT_RETIRED_KEY_GRACE_SECONDS`, `MAX_OLD_KEY_VALID_SECONDS`,
+  `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` and `MAX_KEY_CHAIN_CACHE_SECONDS`
+  (`@btps/sdk/server/core`) are the protocol's times. A host that cannot be
+  reached, or speaks 1.1, leaves the key to DNS, as in 1.1; so a provider
+  removes an expired key's DNS record at once. `BtpsClient.lookupKeyChain`
+  asks a host for a chain, with the operator's signed `answer` it came in and
+  its `maxCacheSeconds`, and a `keyResolver` may give chains
+  (`resolveKeyChain`), each kept no longer than its answer's
+  `maxCacheSeconds` (300 when absent, never over 3600).
+  `createDefaultKeyResolver` keeps each chain that long, and a "no chain to
+  be had" answer 300 seconds.
   `createDefaultKeyResolver` gives them only with `from`; without it, a
   server given it asks for chains itself. A host answers a chain lookup for
   an identity whose keys are in DNS from its chain alone. A host serves the
@@ -1020,10 +1034,13 @@ without `permissions` is a 1.1 trust, checked as 1.1 checks it. In short:
   `detailsResponseCheck`, `agreementOrderCheck`, `detailsRequestLimit`) are
   middleware the platform registers, from `@btps/sdk/server/core`.
 - **Arriving keys are checked against their identity's key chain:** a key
-  rotated away past `retiredKeyGraceSeconds` (a day) is refused, an expired
-  one at once. A chain is kept for at most `keyChainMaxCacheSeconds` (300
-  seconds), and a `keyResolver` that gives chains keeps each no longer. A
-  key whose identity never rotated is checked by DNS, as in 1.1.
+  rotated away as planned is refused past the grace its rotation gives
+  (`oldKeyValidSeconds`, a day by default), an expired one at once. A chain
+  is kept for at most its answer's `maxCacheSeconds` (300 seconds when
+  absent), and a `keyResolver` that gives chains keeps each no longer. Your
+  server says how long others keep your own identities' chains
+  (`keyChainCacheSeconds`). A key whose identity never rotated is checked by
+  DNS, as in 1.1.
 - **Rotating a key** is a signed record the identity store keeps
   (`keyChain`, `getKeyChain`), with the provider's rules: remove an expired
   key's DNS record at once, re-publish unchanged keys under a new `s=`, and

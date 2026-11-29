@@ -231,7 +231,7 @@ Never change the artifact after the device signed it: the delegation is added be
 
 #### **Caching Strategy**
 
-Cache keys through `keyResolver`, as above, with a short time to live (minutes), and never cache a miss, so a key just published is found. Since 1.2, a server also caches each identity's key chain for at most `keyChainMaxCacheSeconds` (300 by default): that is the longest a revoked key can still be taken. A `keyResolver` that implements `resolveKeyChain` keeps its own cache and must honour the same limit.
+Cache keys through `keyResolver`, as above, with a short time to live (minutes), and never cache a miss, so a key just published is found. Since 1.2, a server also caches each identity's key chain, for at most the `maxCacheSeconds` its owner's host gives on the lookup answer (300 when absent, never over 3600): that is the longest a revoked key can still be taken. A `keyResolver` that implements `resolveKeyChain` keeps its own cache and must honour the same limit.
 
 ## 🚨 Error Handling & Monitoring
 
@@ -310,8 +310,9 @@ The settings that bear on delegation are the server's own (`BtpsServerOptions`):
 
 - `keyResolver`: where keys come from, and their cache
 - `maxArtifactAgeSeconds`: how far a signed artifact's `issuedAt` may be from the server's clock (300 by default)
-- `retiredKeyGraceSeconds` (since 1.2): how long a key rotated away as planned still signs (a day by default)
-- `keyChainMaxCacheSeconds` (since 1.2): the longest a key chain is trusted from a cache (300 by default)
+- `keyChainCacheSeconds` (since 1.2): how long others may keep your own identities' key chains (300 by default, at most 3600)
+
+How long a key rotated away as planned still signs is not a server setting: its owner gives it in the rotation record (`oldKeyValidSeconds`, a day by default). See [Who decides](../../features/keyRotation.md#who-decides).
 
 The algorithms are fixed: RSA keys of at least 2048 bits, signatures with SHA-256 ([Algorithms](../security/algorithm.md)).
 

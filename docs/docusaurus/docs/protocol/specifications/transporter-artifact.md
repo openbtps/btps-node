@@ -1199,8 +1199,8 @@ Alice's statement, opened, as the golden vectors' `cosigned` case `accepted` hol
 Every BTPS server checks an arriving artifact's cosignatures in its signature step, right after the artifact's own signature, without decrypting anything (`cosignaturesProblem`). It is part of the protocol and cannot be turned off. An artifact that fails is refused with `BTP_ERROR_SIG_VERIFICATION` (401), the broken rule in its reason:
 
 - **Each cosignature's signature:** by the signer's key at its `selector`, found through the server's key resolver and key chains; or a device's, under the rules below. Which key rules apply depends on when the cosignature was made:
-  - **Made now**, its `artifactId` the carrying artifact's `id` (a signer's answer): the live rules, as for the artifact's own signer. A key rotated away is taken only within the receiver's `retiredKeyGraceSeconds`, and an expired key is refused.
-  - **Forwarded**, its `artifactId` another artifact's, which first delivered it: its key is taken by its history. A key rotated away as planned since it signed still holds, whatever the receiver's grace, and a compromised key (one with `compromisedSince`) is always refused. This is how an [evidence bundle](#the-evidence-bundle) takes a rotated key too, so a forward reaches every signer however long after the first answer it is sent. A device's delegator and attestor keys are taken the same way.
+  - **Made now**, its `artifactId` the carrying artifact's `id` (a signer's answer): the live rules, as for the artifact's own signer. A key rotated away as planned is taken only within the grace its rotation gives (`oldKeyValidSeconds`, a day by default), and an expired key is refused.
+  - **Forwarded**, its `artifactId` another artifact's, which first delivered it: its key is taken by its history. A key rotated away as planned since it signed still holds, whatever its grace, and a compromised key (one with `compromisedSince`) is always refused. This is how an [evidence bundle](#the-evidence-bundle) takes a rotated key too, so a forward reaches every signer however long after the first answer it is sent. A device's delegator and attestor keys are taken the same way.
 - **One document, one each, in order:** all name one document; a signer cosigns once; and one that names `previous` follows the one before it in the list.
 - **Who carries what:** an artifact from anyone but the document's originator carries only its own signer's cosignature, whose `artifactId` is that artifact's `id`. The originator may carry any, its own among them.
 - **A device's:** its delegation is its delegator's, a self-delegation (signed by the signer itself) carries an attestation, any attestation is its attestor's, the delegated artifact came from the signer and is signed by the device, and so is the cosignature. The delegated artifact's `id` is the cosignature's `artifactId`: that stops a stolen device key from pairing a fresh statement with an older delegated artifact.
@@ -1260,7 +1260,7 @@ The shape, shortened; a whole bundle is on [Evidence bundles](../../features/evi
 
 - A provider MUST never reuse a selector for a different key of the same identity.
 - A provider MUST publish a [key rotation record](./key-rotation.md) for every new key of an identity, and keep the identity's chain at its host for at least as long as it keeps documents signed with its keys.
-- A provider MAY retire an old key's DNS record after a planned rotation's grace (`retiredKeyGraceSeconds`), and MUST remove an expired key's record at once.
+- A provider MAY retire an old key's DNS record after a planned rotation's grace (its `oldKeyValidSeconds`, a day when absent), and MUST remove an expired key's record at once.
 
 The SDK checks a chain wherever it meets one, but cannot see that a provider published one for every new key: that rule is the provider's (see [Key Rotation](./key-rotation.md)).
 

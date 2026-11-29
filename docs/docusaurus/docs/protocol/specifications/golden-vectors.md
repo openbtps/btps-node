@@ -40,7 +40,7 @@ cases.
 | `details.vectors.json`                | 34                | (1.2) accept and refuse each details notice, request and response, by its envelope and against the receiver's trust record and the request a response names                                                                                                                                                                                                 |
 | `agreements.vectors.json`             | 134               | (1.2) accept and refuse each agreement, answer, envelope and opened statement, its rules among them; check cosignatures as a server does on receipt, and open one as its recipient; reproduce `contentSha256` and `cosignatureSha256`; check each answer against its agreement and the answers taken before it; report each evidence bundle's facts offline |
 | `key-rotation.vectors.json`           | 39                | (1.2) report each [key chain](./key-rotation.md)'s facts (keys and their windows, forks, anchors, a lost key's authority) and refuse each record or chain that breaks a rule; reproduce a record's `prev` hash                                                                                                                                              |
-| `key-signers.vectors.json`            | 6                 | (1.2) take a live artifact signed by a chain's current key or a key within its grace, and refuse one signed by a retired key (`BTP_ERROR_KEY_RETIRED`) or an expired one (`BTP_ERROR_KEY_REVOKED`)                                                                                                                                                          |
+| `key-signers.vectors.json`            | 9                 | (1.2) take a live artifact signed by a chain's current key or a key within its grace (the key's `graceSeconds`, its owner's; 86400 when absent), and refuse one signed by a retired key (`BTP_ERROR_KEY_RETIRED`) or an expired one (`BTP_ERROR_KEY_REVOKED`)                                                                                               |
 | `boundview.vectors.json`              | 35                | (1.2) `cases`: for each well-formed [BoundView](./boundview/overview.md), whether a receiver shows it (`expect.show`) and each [check](./boundview/checks.md) it fails (`expect.problems`: `keyFacts`, `shownInFull` or `notHidden`, with its `field` or `element`, in any order); `written`: a bound value, its binding and the exact string drawn         |
 | `boundview-pictures.vectors.json`     | `@btps/boundview` | (1.2) `pictures`: each a `name`, a `document` carrying a BoundView that passes every check, a `scale`, and `sha256`, the SHA-256 of the PNG `renderBoundView` gives. A receiver drawing some other way must draw these the same, pixel for pixel                                                                                                            |
 | `manifest.json`                       | 25                | (for the set itself) every file with the SHA-256 of its bytes, so a copy can be checked whole                                                                                                                                                                                                                                                               |
@@ -61,9 +61,9 @@ btps-node runs them on Node and on WebCrypto, and against the SDK itself:
 yarn verify:btps-vectors
 ```
 
-In 1.2 that is 828 checks, every one passing:
+In 1.2 that is 831 checks, every one passing:
 
-- 699 protocol cases, counted per file in the table above;
+- 702 protocol cases, counted per file in the table above;
 - 72 cryptography checks, 36 on Node and 36 on WebCrypto: canonical forms, keys, signatures, key wraps, the signed artifacts and the device key proof;
 - 6 checks that each runtime verifies and unwraps what the other made, and 3 that the OAEP vectors are what they say;
 - 20 checks of the SDK itself: selectors, GCM tags, identities, managed and self-held signatures, and KMS wraps;
