@@ -30,7 +30,7 @@ Update your `package.json` to use ES modules:
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@btps/sdk": "^1.2.0-rc.3.3"
+    "@btps/sdk": "^1.2.0-rc.3.6"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
