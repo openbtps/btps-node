@@ -14,7 +14,7 @@ Start with [Migrating from 1.1 to 1.2](./version-1-2-migration.md): what changes
 
 :::
 
-**[Trust permissions](../features/trustPermissions.md).** A trust request lists what it asks for, `send:` and `detail:` names, each required or optional. The receiver grants all of it or part of it, and either side can change it later. A trust is no longer all or nothing.
+**[Trust permissions](../features/trustPermissions.md).** A trust request lists what it asks for, `send:` and `detail:` names, each required or optional. The receiver grants all of it or part of it, and either side can change it later. A trust is no longer all or nothing. BTPS checks the names and the values' format, nothing about which details a party asks for, gives or grants: either kind may give any detail, and BTPS refuses no request for what it gives back for what it asks. That is the receiver's decision, its platform's or its user's. `detailsOwed` (`@btps/sdk/trust`) lists what a request does not give back, for a platform that holds requests to a rule of its own ([Holding requests to your own rule](../features/trustPermissions.md#holding-requests-to-your-own-rule)).
 
 **[Document types on sends](../features/documentTypes.md).** Under a trust with permissions, every send names its `documentType` on the envelope, and the receiving server takes only the types the trust grants, without opening the document.
 

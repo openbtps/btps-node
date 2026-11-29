@@ -94,7 +94,7 @@ Since 1.2. A trust says what may travel on it: which document types may be sent,
 A name is one of the protocol's own, and nothing else. There are no provider-defined names, so every provider understands every permission. `DOCUMENT_TYPES`, `SEND_PERMISSIONS` and `DETAIL_PERMISSIONS` in `@btps/sdk/trust` list them.
 
 - **Sending:** `send:invoice`, `send:receipt`, `send:payslip`, `send:letter`, `send:agreement`. `send:letter` does not cover an agreement: a person can take a bank's notices without taking its contracts for acceptance, or allow both.
-- **Details:** `detail:legalName`, `detail:profile`, `detail:email`, `detail:phone`, `detail:address`, `detail:taxNo`, `detail:dob` (a person's date of birth), `detail:registrationNumber` (an organisation's).
+- **Details:** `detail:legalName`, `detail:profile`, `detail:email`, `detail:phone`, `detail:address`, `detail:taxNo`, `detail:dob` (a date of birth), `detail:registrationNumber` (a registration number).
 
 ### On the envelope
 
@@ -132,9 +132,7 @@ From the envelope alone:
 - a name that is not the protocol's, or a name twice in one list, required or not;
 - a `1.2.0` `TRUST_REQ` without `permissions`: a request for everything is a `1.1.0` one;
 - `permissions` without a `send:` name;
-- `permissions` or `granted` without `entityType`;
-- **a request that does not give what it asks for:** every detail asked for is in `given`. `detail:dob` and `detail:registrationNumber` swap between kinds: a person gives its date of birth and an organisation its registration number, never the other, so asking for either is met by giving your own. The sender's `entityType` decides which. An organisation's request is always held to it. A person's is held to it unless the receiver is an organisation: a person asking a business gives nothing in return. The receiver's kind is known only to its own server, from its platform (`entityTypeOf`); without that, the receiver is held to be a person;
-- a person giving or granting `detail:registrationNumber`, or an organisation giving or granting `detail:dob`.
+- `permissions` or `granted` without `entityType`.
 
 And where the document is readable (not encrypted):
 
@@ -143,6 +141,8 @@ And where the document is readable (not encrypted):
 - an answer that is not `accepted` but carries `granted`.
 
 An address's kind is published nowhere but the envelope, and a receiving platform's own knowledge of its addresses.
+
+A server checks nothing about which details a party asks for, gives or grants, only their names and their values' shapes. Either kind may give or grant any detail: a person `detail:registrationNumber`, an organisation `detail:dob`. A server refuses no request for what it gives back for what it asks. A request may ask for details it does not give in `given`: nothing is shared until the receiver grants it, so whether it must give them back is the receiver's decision, its platform's or its user's. `detailsOwed` in `@btps/sdk/trust` lists what a request does not give back. It counts `detail:dob` and `detail:registrationNumber` as each other's return between a person and an organisation, for a platform that wants that rule; it is not a protocol rule ([Holding requests to your own rule](../../features/trustPermissions.md#holding-requests-to-your-own-rule)).
 
 Every one of these refusals reaches the sender as itself, `BTP_ERROR_VALIDATION` with the broken rule; so do a grant's (`BTP_ERROR_PERMISSION_REQUIRED`, `BTP_ERROR_PERMISSION`), a send whose type is not granted (`BTP_ERROR_PERMISSION`) or is not its document's (`BTP_ERROR_DOCUMENT_TYPE_MISMATCH`) and a detail not held (`BTP_ERROR_DETAILS_NOT_HELD`). Only a trust's state stays hidden: those all read `BTP_ERROR_TRUST_NOT_ALLOWED`.
 

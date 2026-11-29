@@ -11,7 +11,7 @@ slug: trust-permissions
 **What it is.** A trust request lists exactly what it asks for, the way an app's sign-in screen shows what it will get, and the receiver grants all of it or part of it:
 
 - **what may be sent**: one `send:` name per document type (`send:invoice`, `send:receipt`, `send:payslip`, `send:letter`, `send:agreement`);
-- **which details each side holds of the other**: one `detail:` name per detail (`detail:legalName`, `detail:profile`, `detail:email`, `detail:phone`, `detail:address`, `detail:taxNo`, `detail:dob` for a person, `detail:registrationNumber` for an organisation);
+- **which details each side holds of the other**: one `detail:` name per detail (`detail:legalName`, `detail:profile`, `detail:email`, `detail:phone`, `detail:address`, `detail:taxNo`, `detail:dob`, `detail:registrationNumber`);
 - **required or optional**: a grant that leaves out a required name is refused; an optional one may be left out.
 
 **Why.** A receiver sees what it agrees to, can say yes to invoices and no to letters, and both sides know which details they may hold and later refresh ([Details refresh](./detailsRefresh.md)). Each name travels on the envelope, **signed and readable**, so the receiving server checks it on arrival without decrypting anything. The **values** (a date of birth, an address) are in the document, always encrypted.
@@ -29,7 +29,7 @@ sequenceDiagram
     participant C as Client's platform
     V->>V: trustPermissionsFromRequest: save the request on its own record (pending)
     V->>CS: TRUST_REQ with permissions, entityType, given (signed, values encrypted)
-    CS->>CS: names, kinds and "gives what it asks" checked on arrival
+    CS->>CS: names and kinds checked on arrival
     CS-->>V: 200: taken
     CS->>C: handed to the platform
     C->>C: the user grants all or part
@@ -45,7 +45,7 @@ The server **only reads** trust records; the platform writes them, with the two 
 
 ## The request
 
-The vendor asks for invoices (required) and receipts (optional), and for the client's legal name (required) and address (optional). An organisation that asks for details gives the same kinds of its own, in `given`; its values travel in the encrypted document.
+The vendor asks for invoices (required) and receipts (optional), and for the client's legal name (required) and address (optional). It gives the same details of its own, in `given`; its values travel in the encrypted document.
 
 ```json btps=transporter
 {
@@ -82,27 +82,6 @@ The vendor asks for invoices (required) and receipts (optional), and for the cli
 
 Opened, the document gives each name in `given` its value: in the request's own field where there is one (`detail:legalName` is `name`, `detail:address` is `address`), otherwise in `own`, by name.
 
-### You give what you ask for
-
-A requester that asks for a detail gives its own of the same kind, in `given`. The two identity details swap: an organisation asking for `detail:dob` gives its `detail:registrationNumber`, and a person asking for `detail:registrationNumber` gives their `detail:dob`. Whether it applies depends on who asks whom:
-
-| Asks         | Of           | Gives what it asks for |
-| ------------ | ------------ | ---------------------- |
-| organisation | organisation | yes                    |
-| organisation | person       | yes                    |
-| person       | person       | yes                    |
-| person       | organisation | no                     |
-
-A person asking a business for its details gives nothing of their own in return, as when you ask a shop for its tax number. The request says what its asker is (`entityType`), so an organisation's request is checked on arrival by any server. Only the receiver's own server knows what the **receiver** is, from the platform: give it `entityTypeOf` ([Server options](../sdk/typesAndInterfaces.md#btpsserveroptions)). Without it, every receiver is held to be a person, so a person's request must give what it asks for, as it always did.
-
-```ts
-const server = new BtpsServer({
-  // ...the rest of the options
-  // The platform knows its own addresses: a business's, or a person's.
-  entityTypeOf: async (identity) => (await accounts.find(identity))?.kind,
-});
-```
-
 ```json btps=document:TRUST_REQ
 {
   "id": "4c1b2a40-1d7e-4f38-9a3a-5b6f2c7d8e90",
@@ -113,6 +92,12 @@ const server = new BtpsServer({
   "address": "1 Example Street, Sydney NSW 2000"
 }
 ```
+
+### What it gives back
+
+A request says what it asks for and what it gives (`given`), and the receiver sees both. BTPS refuses no request for what it gives back: nothing is shared until the receiver grants the request, so the receiver's grant is what decides. A platform may hold requests to a rule of its own, or leave each user to decide ([Holding requests to your own rule](#holding-requests-to-your-own-rule)).
+
+Either kind may ask for, give or grant any detail: a person may give `detail:registrationNumber` (a sole trader's ABN, for example), and an organisation may give `detail:dob`.
 
 ## The answer
 
@@ -312,6 +297,97 @@ await trustStore.update(computeTrustId(vendor, client), {
 });
 ```
 
+## Holding requests to your own rule
+
+BTPS passes every trust request and answer whose signature, trust and shape check out. Anything about what a party asks for, gives or grants is the platform's decision, or its user's. So BTPS refuses no request for what it gives back for what it asks. Nothing is shared until the receiver grants the request, so the receiver is protected by its own decision. Whether a request must give back what it asks is a policy, not something two providers need to agree on to talk, so it is each platform's to decide, or its users'. One platform holds every request to a rule. Another shows each user what a request gives back and lets them choose: a user may be glad to share their date of birth with a person who did not share theirs.
+
+`detailsOwed` (`@btps/sdk/trust`) lists the details a request asks for and does not give back, as `{ asked, owed }`. Between a person and an organisation, it counts `detail:dob` and `detail:registrationNumber` as each other's return. That is only how the helper counts, for a platform that wants that rule, not a protocol rule. The list is empty when the request gives back everything it asks. It enforces nothing.
+
+```ts
+import { detailsOwed } from '@btps/sdk/trust';
+
+const owed = detailsOwed(
+  [
+    { name: 'send:invoice', required: true },
+    { name: 'detail:phone', required: true },
+    { name: 'detail:registrationNumber', required: false },
+  ],
+  'person', // the asker's entityType
+  [], // what it gives (given)
+);
+// [{ asked: 'detail:phone', owed: 'detail:phone' },
+//  { asked: 'detail:registrationNumber', owed: 'detail:dob' }]
+```
+
+### Refuse it before it reaches your user
+
+A `before` `onArtifact` middleware runs after the server's own checks and before your Transporter handler. Refuse the request there with `res.sendError`, and it never reaches your handler or your user. The rule below is one a platform might choose: a person asking an organisation gives nothing back, and any other request gives back what it asks. Your platform knows whether its own receiver (`artifact.to`) is a person or an organisation, from its own records.
+
+```ts check
+import { BTP_ERROR_VALIDATION } from '@btps/sdk/error';
+import type { BTPEntityType, MiddlewareDefinition } from '@btps/sdk/server';
+import { detailsOwed } from '@btps/sdk/trust';
+
+// Your own records: whether one of your addresses is a person or an organisation.
+export type KindOf = (address: string) => Promise<BTPEntityType | undefined>;
+
+export const giveBackRule = (kindOf: KindOf): MiddlewareDefinition<'before', 'onArtifact'> => ({
+  phase: 'before',
+  step: 'onArtifact',
+  handler: async (req, res) => {
+    if (req.data.type !== 'transporter') return;
+    const artifact = req.data.artifact;
+    if (artifact.type !== 'TRUST_REQ' || !artifact.permissions || !artifact.entityType) return;
+    // This platform's rule: a person asking an organisation gives nothing back.
+    if (artifact.entityType === 'person' && (await kindOf(artifact.to)) === 'organisation') return;
+    const [owed] = detailsOwed(artifact.permissions, artifact.entityType, artifact.given);
+    if (owed) {
+      // A plain object, so the sender is told this message, with the BTPS code and status.
+      res.sendError({
+        ...BTP_ERROR_VALIDATION,
+        message: `${BTP_ERROR_VALIDATION.message}: asks for ${owed.asked} without giving ${owed.owed}`,
+      });
+    }
+  },
+});
+```
+
+Return it from your middleware file (`btps.middleware.mjs`) beside your other middleware, for example `giveBackRule(accounts.kindOf)` ([Middleware](../server/middlewares.md)). The sender is told `BTP_ERROR_VALIDATION` (400) with your message, so it knows which detail it did not give. Send a plain object like this one, not a `BTPErrorException`: a thrown or caught error keeps its detail on your server ([What a sender is told of an error](./platformChecks.md#what-a-sender-is-told-of-an-error)).
+
+### Let the user decide
+
+Take every request, as you do today: your Transporter handler stores it as a pending trust request. When your app shows the request, it shows what the request asks for and what it gives back, and the user accepts or declines.
+
+```ts check
+import type { BTPTransporterArtifact } from '@btps/sdk/server';
+import { detailsOwed } from '@btps/sdk/trust';
+
+// Your app's words for each detail.
+const words: Record<string, string> = {
+  'detail:phone': 'phone number',
+  'detail:email': 'email',
+  'detail:address': 'address',
+  'detail:dob': 'date of birth',
+  'detail:registrationNumber': 'registration number',
+};
+const word = (name: string) => words[name] ?? name;
+
+// `sender` is the name in the opened request, e.g. "Sam asks for your phone number and gives nothing back".
+export function whatItGivesBack(request: BTPTransporterArtifact, sender: string): string[] {
+  if (!request.permissions || !request.entityType) return [];
+  return detailsOwed(request.permissions, request.entityType, request.given).map(
+    ({ asked, owed }) =>
+      asked === owed
+        ? `${sender} asks for your ${word(asked)} and gives nothing back`
+        : `${sender} asks for your ${word(asked)} and gives no ${word(owed)} of its own`,
+  );
+}
+```
+
+:::note
+A Transporter handler cannot choose the answer the sender gets. If it throws, the sender is told a generic 500 and may send the request again. To refuse a request, use the middleware above, not a throw in the handler.
+:::
+
 ## Changing a trust later
 
 Either side of an active trust can ask for a different set later: a `TRUST_REQ` with `change: true`, listing the **whole** set now wanted. It is the one trust request an active trust takes.
@@ -326,23 +402,23 @@ The permissions journey adds `send:letter` and `detail:email` to a trust that gr
 
 Each refusal below reaches the sender as itself, with its code, so a platform can tell its user what to fix. The one exception is the state of a trust: those refusals all read `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
-| Code                            | Status | Who refuses                                 | When                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------- | ------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BTP_ERROR_VALIDATION`          | 400    | the receiving server, on arrival            | a name that is not the protocol's, a name twice, a `1.2.0` request without `permissions`, `permissions` without a `send:` name, `permissions` or `granted` without `entityType`, a request that does not give what it asks for ([who must](#you-give-what-you-ask-for)), a person's `detail:registrationNumber` or an organisation's `detail:dob`, values on a readable request or answer |
-| `BTP_ERROR_VALIDATION`          | 400    | `decryptVerify`, when the platform opens it | values that do not match their names, or not in their shapes                                                                                                                                                                                                                                                                                                                              |
-| `BTP_ERROR_PERMISSION_REQUIRED` | 403    | the requester's server, on the answer       | a required name not granted, or a record it cannot check                                                                                                                                                                                                                                                                                                                                  |
-| `BTP_ERROR_PERMISSION`          | 403    | the requester's server, on the answer       | a name granted that was never asked for                                                                                                                                                                                                                                                                                                                                                   |
-| `BTP_ERROR_TRUST_NOT_ALLOWED`   | 403    | the receiving server                        | a plain request on an active trust (a change is the one it takes), a change to a trust that is not active, or a second change while one is pending. All read "not allowed" on the wire, so a stranger learns nothing of the trust's state                                                                                                                                                 |
-| `BTP_ERROR_VERSION_UNSUPPORTED` | 400    | the sender's own SDK                        | a request to a 1.1 server with `versionFallback: false`                                                                                                                                                                                                                                                                                                                                   |
+| Code                            | Status | Who refuses                                 | When                                                                                                                                                                                                                                      |
+| ------------------------------- | ------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BTP_ERROR_VALIDATION`          | 400    | the receiving server, on arrival            | a name that is not the protocol's, a name twice, a `1.2.0` request without `permissions`, `permissions` without a `send:` name, `permissions` or `granted` without `entityType`, values on a readable request or answer                   |
+| `BTP_ERROR_VALIDATION`          | 400    | `decryptVerify`, when the platform opens it | values that do not match their names, or not in their shapes                                                                                                                                                                              |
+| `BTP_ERROR_PERMISSION_REQUIRED` | 403    | the requester's server, on the answer       | a required name not granted, or a record it cannot check                                                                                                                                                                                  |
+| `BTP_ERROR_PERMISSION`          | 403    | the requester's server, on the answer       | a name granted that was never asked for                                                                                                                                                                                                   |
+| `BTP_ERROR_TRUST_NOT_ALLOWED`   | 403    | the receiving server                        | a plain request on an active trust (a change is the one it takes), a change to a trust that is not active, or a second change while one is pending. All read "not allowed" on the wire, so a stranger learns nothing of the trust's state |
+| `BTP_ERROR_VERSION_UNSUPPORTED` | 400    | the sender's own SDK                        | a request to a 1.1 server with `versionFallback: false`                                                                                                                                                                                   |
 
 ## Protocol and platform
 
-| The protocol (the server)                                                               | The platform (you)                                                                        |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| checks every name, kind and "gives what it asks" on arrival                             | decides what to ask for, and shows the user what is asked                                 |
-| holds a person's request to "gives what it asks" unless the receiver is an organisation | tells its server what each of its addresses is, with `entityTypeOf`                       |
-| checks an answer's `granted` against the requester's record                             | saves both records, with `trustPermissionsFromRequest` and `trustPermissionsFromResponse` |
-| refuses a send whose type is not granted ([Document types](./documentTypes.md))         | answers the user's grant, all or part                                                     |
-| refuses a second pending change                                                         | saves `pendingChange` and answers it when the user does                                   |
+| The protocol (the server)                                                       | The platform (you)                                                                                                                    |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| checks every name and kind on arrival                                           | decides what to ask for, and shows the user what is asked                                                                             |
+| refuses no request for what it gives back                                       | decides whether a request must give back what it asks, or leaves it to its user ([your own rule](#holding-requests-to-your-own-rule)) |
+| checks an answer's `granted` against the requester's record                     | saves both records, with `trustPermissionsFromRequest` and `trustPermissionsFromResponse`                                             |
+| refuses a send whose type is not granted ([Document types](./documentTypes.md)) | answers the user's grant, all or part                                                                                                 |
+| refuses a second pending change                                                 | saves `pendingChange` and answers it when the user does                                                                               |
 
-Helpers in `@btps/sdk/trust`: `trustRequestProblem`, `trustResponseProblem` (the values, once opened), `trustGrantProblem` (a grant against a record), `trustPermissionsFromRequest`, `trustPermissionsFromResponse`, `DOCUMENT_TYPES`, `SEND_PERMISSIONS`, `DETAIL_PERMISSIONS`. The rules in full: [Trust permissions](../protocol/specifications/transporter-artifact.md#trust-permissions).
+Helpers in `@btps/sdk/trust`: `trustRequestProblem`, `trustResponseProblem` (the values, once opened), `trustGrantProblem` (a grant against a record), `trustPermissionsFromRequest`, `trustPermissionsFromResponse`, `detailsOwed` (what a request gives nothing back for), `DOCUMENT_TYPES`, `SEND_PERMISSIONS`, `DETAIL_PERMISSIONS`. The rules in full: [Trust permissions](../protocol/specifications/transporter-artifact.md#trust-permissions).
