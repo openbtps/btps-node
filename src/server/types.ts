@@ -23,6 +23,7 @@ import { BTPIdentityRecord } from '@core/storage/types.js';
 import { AbstractIdentityStore } from '@core/storage/AbstractIdentityStore.js';
 import type { Signer } from '@core/crypto/signer-interface.js';
 import type { BtpsKeyResolver } from '@core/crypto/keyResolver.js';
+import type { BTPAttachmentLimits } from '@core/server/schemas/attachmentLimits.js';
 import type { z } from 'zod';
 import type {
   BtpAgreementDocSchema,
@@ -31,7 +32,6 @@ import type {
 } from '@core/server/schemas/btpsDocsSchema.js';
 import type { BTPBoundView } from '@core/server/schemas/boundViewSchema.js';
 import type { BTPBoundViewResult } from '@core/server/schemas/boundViewChecks.js';
-import type { BTPEntityType } from '@core/server/types.js';
 
 export interface BtpsTlsOptions extends TlsOptions {
   cert: string;
@@ -40,27 +40,24 @@ export interface BtpsTlsOptions extends TlsOptions {
 
 export interface BtpsServerOptions {
   /**
-   * The server's own key, as a PEM key pair or a Signer holding it elsewhere (a KMS).
-   * `selector` (since 1.2) is the selector its key is published under; `signAnswers` needs it.
+   * The server's own key, as a PEM key pair or a Signer holding it elsewhere. `selector` (since
+   * 1.2, required) is the selector its key is published under. Since 1.2 the server signs every
+   * answer it gives, errors and identity-lookup answers included, with this key under this
+   * selector, so whoever it answers can tell the answer is the server's. Keep the key where
+   * signing is cheap: it signs once for every answer.
    */
   serverIdentity:
     | {
         identity: string;
         publicKey: string;
         privateKey: string;
-        selector?: string;
+        selector: string;
       }
     | {
         identity: string;
         signer: Signer;
-        selector?: string;
+        selector: string;
       };
-  /**
-   * Since 1.2: sign every answer, errors included, as `serverIdentity` under its `selector`, so a
-   * device that requires its server's signature (`requireSignedBy`) can read it. Off by default.
-   * `serverIdentity` is the domain's operator, which signs identity-lookup answers too: one key pair.
-   */
-  signAnswers?: boolean;
   /**
    * Since 1.2: finds every key this server checks a signature with (a sender's, a delegator's,
    * an attestor's), so a provider can cache them. Without it, each is looked up in DNS, as before.
@@ -75,31 +72,50 @@ export interface BtpsServerOptions {
   /** Closes a connection after this long with no request being handled, in ms. Default 30000; no minimum. A connection is never closed while one of its requests is handled. */
   connectionTimeoutMs?: number;
   middlewarePath?: string; // Path to btps.middleware.mjs file
-  /** The largest artifact this server can accept, in KB (1 KB = 1024 bytes). Default 5120 (5 MB), minimum 1024 (1 MB). */
+  /** The largest artifact this server can accept, in KB (1 KB = 1024 bytes). Since 1.2, default and minimum 65536 (64 MB): every 1.2 server takes that much (1.1: default 5120, minimum 1024). */
   maxArtifactSizeKb?: number;
-  /** How far an artifact's issuedAt may be from this server's clock, in seconds, either way. Default 300 (5 minutes), minimum 60. */
+  /**
+   * How far an artifact's issuedAt may be from this server's clock, in seconds, either way. Default
+   * 300 (5 minutes), minimum 60.
+   * @deprecated Since 1.2: still honoured, with a warning, but it may not work in a future release,
+   * where every server takes 300 seconds, so a sender's clock is held to the same window everywhere.
+   */
   maxArtifactAgeSeconds?: number;
   /** How many requests one connection may have handled at once; at the limit the server stops reading it until one finishes. A request is handled until its answer is written. Default 32, minimum 1. */
   maxInFlightPerConnection?: number;
-  /** Since 1.2: how many lines in a row one connection may send that this server cannot read; it answers the last and ends the connection. Default 10, minimum 1. */
-  maxConsecutiveInvalidLines?: number;
-  /** Since 1.2: how long, in seconds, a key its identity rotated away from as planned still signs for this server. Default 86400 (1 day). A key rotated with immediate expiry gets none. */
-  retiredKeyGraceSeconds?: number;
   /**
-   * Since 1.2: the longest, in seconds, this server trusts an identity's key chain from a cache,
-   * and so the longest a revoked key can still be taken. Default 300. Used by the server's own
-   * lookups; a `keyResolver` with `resolveKeyChain` keeps its own cache, and must honour it.
+   * Since 1.2: how many artifacts the whole server may read and handle at once, over every
+   * connection. An artifact takes a place from its first byte until it is answered; one that finds
+   * none waits (see `maxArtifactsWaiting`) with nothing of it read, so it costs no memory. A whole
+   * number above 0. Default 2: two artifacts of the 64 MB every server takes need about 380 MB.
+   * Size it by memory: about three times the largest artifact for each place. Raise it for more
+   * small artifacts at once, as a place is held until its artifact is answered, whatever its size.
    */
-  keyChainMaxCacheSeconds?: number;
+  maxArtifactsInFlight?: number;
   /**
-   * Since 1.2: whether one of this server's own identities is a person or an organisation, as
-   * its platform knows it; undefined when it does not say. A person asking an organisation for
-   * details gives nothing in return; every other request gives what it asks for. Without this
-   * option every receiver is held to be a person, so every request gives what it asks for.
+   * Since 1.2: how many artifacts may wait for a place (`maxArtifactsInFlight`), in order of
+   * arrival, held back by TCP. The next one past it is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE`
+   * (503) and its connection ends gently, for its sender to send again later. Default 100, minimum 0
+   * (none waits).
    */
-  entityTypeOf?: (
-    identity: string,
-  ) => BTPEntityType | undefined | Promise<BTPEntityType | undefined>;
+  maxArtifactsWaiting?: number;
+  /**
+   * Since 1.2: how many attachments a document this server reads may carry: one number for every
+   * type, or one per type (`{ letter: 100, agreement: 100 }`), the rest at 20. Default 20 of each,
+   * minimum 20 (every receiver takes that many, so a sender within it is never refused), at most
+   * 1000. Past it, the artifact is answered `BTP_ERROR_VALIDATION`. Only an unencrypted document
+   * can be counted here: an encrypted one is counted where it is opened, with `decryptVerify`'s
+   * `maxAttachments`. To send fewer, a provider holds its own documents to it (`signEncrypt`).
+   */
+  maxAttachments?: BTPAttachmentLimits;
+  /**
+   * Since 1.2: how long, in seconds, others may keep the key chains of this server's own
+   * identities, said on every identity-lookup answer that carries one (`maxCacheSeconds`): the
+   * most a revocation of one of its keys takes to reach them. Default 300 (5 minutes), 0 to 3600.
+   * How long a key rotated away as planned still signs is said in its rotation
+   * (`oldKeyValidSeconds`), not here.
+   */
+  keyChainCacheSeconds?: number;
 }
 
 /** Since 1.2: a details request arrived: who asked whom for which details, and when. */
@@ -391,7 +407,13 @@ export interface BTPTemplate {
 }
 
 /** Since 1.2: what a line-item column holds. */
-export type BTPLineRole = 'description' | 'quantity' | 'unitPrice' | 'discount' | 'tax' | 'lineTotal';
+export type BTPLineRole =
+  | 'description'
+  | 'quantity'
+  | 'unitPrice'
+  | 'discount'
+  | 'tax'
+  | 'lineTotal';
 
 /** Since 1.2: a letter's or an agreement's sign-off. Decoration: it proves no agreement. */
 export type BTPSignatory = NonNullable<BTPLetterDoc['signatory']>;

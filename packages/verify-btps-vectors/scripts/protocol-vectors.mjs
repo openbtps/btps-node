@@ -2107,7 +2107,7 @@ export function trustPermissions() {
   });
   return {
     description:
-      "BTPS 1.2 trust permissions. Every permission name travels on the transporter envelope, signed and readable, so the BTPS server checks it on arrival without decrypting; only the values are encrypted. A name is `send:<invoice|receipt|payslip|letter>` or `detail:<legalName|profile|email|phone|address|taxNo|dob|registrationNumber>`, and nothing else. A `TRUST_REQ` carries `permissions: [{ name, required }]`, one flat list in which the prefix says each name's kind, each name once and at least one `send:` name, `entityType` (person or organisation) and `given`, the `detail:` names the sender offers about itself as permissions, and every detail it asks for it gives (1.1's always-present `name`, `email` and `phone` are listed only when asked for), with one swap: a person gives `detail:dob` and an organisation `detail:registrationNumber`, never the other, so asking for either is met by giving the sender's own, by the sender's envelope `entityType`. An organisation's request is held to this by its envelope; a person's by the receiving server, which takes it without anything given when the receiver is an organisation (a person asking an organisation gives nothing in return), and so its envelope cases here are accepted. A `1.2.0` `TRUST_REQ` always carries `permissions`; one that asks for everything is a `1.1.0` request. `change: true` marks a change to an active trust. A `TRUST_RES` carries `granted`, the names given, and the responder's `entityType`, which decides which of `detail:dob` and `detail:registrationNumber` it may grant; a rejected one carries no `granted`, and may omit `entityType`. A `BTPS_DOC` under a trust with permissions carries `documentType`. All are 1.2.0 only. The values: a request's 1.1 fields hold what 1.1 has a field for (`name` is `detail:legalName`; `email`, `phone`, `address`; `displayName`, `logoUrl` and `websiteUrl` are `detail:profile`) and `own` holds the rest by name; a response's `details` holds each granted detail by name; `taxNo` and `registrationNumber` are `{ number, country }`, `dob` is `YYYY-MM-DD`, and `detail:profile` in a response is `{ displayName, logo?: { sha256, source }, website? }`. A document holding a value is encrypted, and so is a request that gives a detail or an answer that grants one, since its values are in its document (a request's 1.1 fields included). `envelopes` are checked by the transporter schema; `opened` by `trustRequestProblem` or `trustResponseProblem`, on the decrypted document; `grant` by `trustGrantProblem(response, requesterRecord)`; `documentType` by `documentTypeProblem(artifact, receiverRecord)`. A record is the part of the trust record the check reads: `status` and `permissions: { requested, granted, detailsHeld, detailsShared, pendingChange? }`; a record without `permissions` is a 1.1 trust.",
+      "BTPS 1.2 trust permissions. Every permission name travels on the transporter envelope, signed and readable, so the BTPS server checks it on arrival without decrypting; only the values are encrypted. A name is `send:<invoice|receipt|payslip|letter>` or `detail:<legalName|profile|email|phone|address|taxNo|dob|registrationNumber>`, and nothing else. A `TRUST_REQ` carries `permissions: [{ name, required }]`, one flat list in which the prefix says each name's kind, each name once and at least one `send:` name, `entityType` (person or organisation) and `given`, the `detail:` names the sender offers about itself as permissions, (1.1's always-present `name`, `email` and `phone` are listed only when asked for). What a request gives back for what it asks is its receiver's to decide, its platform's or its user's, never BTPS's: no server refuses a request for it. A `1.2.0` `TRUST_REQ` always carries `permissions`; one that asks for everything is a `1.1.0` request. `change: true` marks a change to an active trust. A `TRUST_RES` carries `granted`, the names given, and the responder's `entityType`; a rejected one carries no `granted`, and may omit `entityType`. A `BTPS_DOC` under a trust with permissions carries `documentType`. All are 1.2.0 only. The values: a request's 1.1 fields hold what 1.1 has a field for (`name` is `detail:legalName`; `email`, `phone`, `address`; `displayName`, `logoUrl` and `websiteUrl` are `detail:profile`) and `own` holds the rest by name; a response's `details` holds each granted detail by name; `taxNo` and `registrationNumber` are `{ number, country }`, `dob` is `YYYY-MM-DD`, and `detail:profile` in a response is `{ displayName, logo?: { sha256, source }, website? }`. A document holding a value is encrypted, and so is a request that gives a detail or an answer that grants one, since its values are in its document (a request's 1.1 fields included). `envelopes` are checked by the transporter schema; `opened` by `trustRequestProblem` or `trustResponseProblem`, on the decrypted document; `grant` by `trustGrantProblem(response, requesterRecord)`; `documentType` by `documentTypeProblem(artifact, receiverRecord)`. A record is the part of the trust record the check reads: `status` and `permissions: { requested, granted, detailsHeld, detailsShared, pendingChange? }`; a record without `permissions` is a 1.1 trust.",
     envelopes: [
       named('request', request, 'accept'),
       named(
@@ -2232,8 +2232,8 @@ export function trustPermissions() {
       named(
         'request-asking-what-it-does-not-give',
         { ...request, given: given.filter((name) => name !== 'detail:address') },
-        'refuse',
-        'every detail asked for is given',
+        'accept',
+        "what a request gives back for what it asks is its receiver's to decide, never BTPS's",
       ),
       named(
         'request-giving-a-send-name',
@@ -2251,13 +2251,13 @@ export function trustPermissions() {
         'request-from-a-person-asking-a-date-of-birth-without-giving-one',
         fromAPerson([ask('detail:dob')], { given: personGiven.slice(0, 3) }),
         'accept',
-        "a person's request is held to what it gives by the receiving server, which alone knows whether the receiver is an organisation",
+        "what a request gives back for what it asks is its receiver's to decide, never BTPS's",
       ),
       named(
         'request-from-a-person-asking-a-registration-number-giving-nothing-for-it',
         fromAPerson([ask('detail:registrationNumber')], { given: personGiven.slice(0, 3) }),
         'accept',
-        "a person's request is held to what it gives by the receiving server, which alone knows whether the receiver is an organisation",
+        "what a request gives back for what it asks is its receiver's to decide, never BTPS's",
       ),
       named(
         'request-1.2.0-asking-for-nothing',
@@ -2272,20 +2272,20 @@ export function trustPermissions() {
         asking([ask('detail:dob')], {
           given: given.filter((name) => name !== 'detail:registrationNumber'),
         }),
-        'refuse',
-        'an organisation asking for a date of birth gives its registration number',
+        'accept',
+        "what a request gives back for what it asks is its receiver's to decide, never BTPS's",
       ),
       named(
         'request-from-a-person-giving-a-registration-number',
         fromAPerson([ask('detail:dob')], { given: [...personGiven, 'detail:registrationNumber'] }),
-        'refuse',
-        'a person gives detail:dob, never detail:registrationNumber',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'request-from-an-organisation-giving-a-date-of-birth',
         { ...request, given: [...given, 'detail:dob'] },
-        'refuse',
-        'an organisation gives detail:registrationNumber, never detail:dob',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'request-asking-an-identity',
@@ -2369,14 +2369,14 @@ export function trustPermissions() {
       named(
         'response-from-a-person-granting-a-registration-number',
         granting(response, 'detail:registrationNumber'),
-        'refuse',
-        'a person grants detail:dob, never detail:registrationNumber',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'response-from-an-organisation-granting-a-date-of-birth',
         granting(fromAnOrganisation, 'detail:dob'),
-        'refuse',
-        'an organisation grants detail:registrationNumber, never detail:dob',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'response-rejecting-with-granted',
@@ -4863,40 +4863,53 @@ export function keyRotation(keys) {
  * BTPS 1.2 key rotation, live: whether a verifier takes an artifact signed by
  * a key of a verified chain, now. The current key, and a key rotated away as
  * planned within its grace, are taken; past the grace, `BTP_ERROR_KEY_RETIRED`;
- * an expired key, whatever the time, `BTP_ERROR_KEY_REVOKED`.
+ * an expired key, whatever the time, `BTP_ERROR_KEY_REVOKED`. The grace is the
+ * key's owner's (its rotation's `oldKeyValidSeconds`, carried as the key's
+ * `graceSeconds`), 1 day when it names none; never the verifier's.
  */
 export function keyRotationSigners() {
   const NOW = '2026-12-01T00:00:00.000Z';
   const before = (seconds) => new Date(Date.parse(NOW) - seconds * 1000).toISOString();
   const key = { selector: 'btps1', fingerprint: 'not-checked-here', publicKey: 'not-checked-here' };
-  const signer = (name, more, grace, expect) => ({
+  const signer = (name, more, expect) => ({
     name,
     key: { ...key, ...more },
     now: Date.parse(NOW),
-    retiredKeyGraceSeconds: grace,
     expect,
   });
   return {
     description:
-      "Key rotation, live (since 1.2): give `key` (a key of a verified chain, with its window), `now` (ms) and `retiredKeyGraceSeconds` to the verifier's rule for an arriving artifact. `expect` is `accept`, or the BTPS error code it refuses with.",
+      "Key rotation, live (since 1.2): give `key` (a key of a verified chain, with its window and, when its rotation named one, its owner's `graceSeconds`) and `now` (ms) to the verifier's rule for an arriving artifact. A key rotated away as planned with no `graceSeconds` has the protocol's 86400. `expect` is `accept`, or the BTPS error code it refuses with.",
     cases: [
-      signer('the-current-key', {}, 86400, 'accept'),
+      signer('the-current-key', {}, 'accept'),
       signer(
-        'retired-as-planned-within-its-grace',
+        'retired-as-planned-within-the-protocols-day',
         { validUntil: before(86400), rotatedAway: 'planned' },
-        86400,
         'accept',
       ),
       signer(
-        'retired-as-planned-past-its-grace',
+        'retired-as-planned-past-the-protocols-day',
         { validUntil: before(86401), rotatedAway: 'planned' },
-        86400,
         'BTP_ERROR_KEY_RETIRED',
       ),
       signer(
+        'retired-as-planned-within-its-owners-grace',
+        { validUntil: before(300), rotatedAway: 'planned', graceSeconds: 300 },
+        'accept',
+      ),
+      signer(
+        'retired-as-planned-past-its-owners-grace',
+        { validUntil: before(301), rotatedAway: 'planned', graceSeconds: 300 },
+        'BTP_ERROR_KEY_RETIRED',
+      ),
+      signer(
+        'retired-with-its-owners-week',
+        { validUntil: before(604800), rotatedAway: 'planned', graceSeconds: 604800 },
+        'accept',
+      ),
+      signer(
         'retired-with-no-grace',
-        { validUntil: before(1), rotatedAway: 'planned' },
-        0,
+        { validUntil: before(1), rotatedAway: 'planned', graceSeconds: 0 },
         'BTP_ERROR_KEY_RETIRED',
       ),
       signer(
@@ -4908,7 +4921,6 @@ export function keyRotationSigners() {
           reason: 'compromised',
           expiredAt: before(1),
         },
-        86400,
         'BTP_ERROR_KEY_REVOKED',
       ),
       signer(
@@ -4920,7 +4932,6 @@ export function keyRotationSigners() {
           reason: 'compromised',
           expiredAt: before(1),
         },
-        86400,
         'BTP_ERROR_KEY_REVOKED',
       ),
     ],

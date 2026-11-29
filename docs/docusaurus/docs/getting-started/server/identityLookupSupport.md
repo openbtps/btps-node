@@ -77,6 +77,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore,
   identityStore, // Optional but required for identity lookup support
@@ -457,6 +458,7 @@ const server = new BtpsServer({
     identity: process.env.SERVER_IDENTITY || 'admin$yourdomain.com',
     publicKey: readFileSync(process.env.SERVER_PUBLIC_KEY_PATH || './keys/public.pem', 'utf8'),
     privateKey: readFileSync(process.env.SERVER_PRIVATE_KEY_PATH || './keys/private.pem', 'utf8'),
+    selector: process.env.SERVER_SELECTOR || 'btps1', // the selector your key is published under
   },
   trustStore,
   identityStore,
@@ -571,6 +573,7 @@ IDENTITY_FILE_PATH=./identities.json
 SERVER_IDENTITY=admin$yourdomain.com
 SERVER_PUBLIC_KEY_PATH=./keys/public.pem
 SERVER_PRIVATE_KEY_PATH=./keys/private.pem
+SERVER_SELECTOR=btps1
 ```
 
 ---

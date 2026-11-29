@@ -26,7 +26,7 @@ const ping = `{"version":"1.1.0","id":"req-1","issuedAt":"${issuedAt}","action":
 /** A server whose handling of every line fails unexpectedly. */
 const failingServer = (options: Partial<BtpsServerOptions> = {}) => {
   const server = new BtpsServer({
-    serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+    serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
     trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
     tlsOptions: { key: 'test-key', cert: 'test-cert' },
     ...options,

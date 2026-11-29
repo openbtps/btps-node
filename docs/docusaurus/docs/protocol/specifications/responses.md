@@ -271,6 +271,7 @@ Response to identity lookup requests:
 
 - **identity**: The identity it answers for. A 1.2 client refuses a `1.2.0` answer that does not name the identity it asked about
 - **keyChain**: The identity's [key chain](./key-rotation.md), when the lookup asked for it (`keyChain: true`)
+- **maxCacheSeconds**: With `keyChain`: how long the asker may keep the chain, in seconds, a whole number from 0 to 3600. The owner's host sets it (`keyChainCacheSeconds`, default 300); an answer without it is kept for 300 seconds. See [Who decides the times](./key-rotation.md#who-decides-the-times)
 
 ### 4. Created Document (`BTPCreatedResDoc`)
 
@@ -334,7 +335,7 @@ Responses can be digitally signed for authenticity:
 - **signedBy**: Identity that signed the response
 - **selector**: DNS selector for key management
 
-**Every answer signed (since 1.2).** A server may sign every answer it sends, errors included, as its `serverIdentity` under its selector, over the whole answer with its `reqId`. A device that requires it takes no other answer: an unsigned one, or one signed by anyone but the signer its provider's own app expects, is refused before any key is looked up. The pin is for a device's own connection to its provider; a receiver's key is looked up on a connection of its own, whose answer the domain's operator signs. Answers on one connection go out in the order they were made, however long each signature takes, and a close waits for them. A server signs every answer as its one `serverIdentity`: the domain's operator (for example `admin$<domain>`), the same identity and key that has signed its identity-lookup answers since 1.1. So a provider keeps one key pair, and its app pins the operator. A lookup answer must be the operator's, as every 1.1 and 1.2 client requires, so signing answers as any other identity would leave the host unable to answer lookups.
+**Every answer signed (since 1.2).** A 1.2 server signs every answer it sends, errors and refusals included, as its `serverIdentity` under its selector, over the whole answer with its `reqId`. Nothing turns it off. An answer the platform already signed keeps its signature. The three fields stay optional on an answer, so a 1.1 sender takes a signed answer, and checks it with the server's key from DNS at `selector`. A device that requires it takes no other answer: an unsigned one, or one signed by anyone but the signer its provider's own app expects, is refused before any key is looked up. The pin is for a device's own connection to its provider; a receiver's key is looked up on a connection of its own, whose answer the domain's operator signs. Answers on one connection go out in the order they were made, however long each signature takes, and a close waits for them. A server signs every answer as its one `serverIdentity`: the domain's operator (for example `admin$<domain>`), the same identity and key that has signed its identity-lookup answers since 1.1. So a provider keeps one key pair, and its app pins the operator. A lookup answer must be the operator's, as every 1.1 and 1.2 client requires, so signing answers as any other identity would leave the host unable to answer lookups.
 
 ### Encryption
 

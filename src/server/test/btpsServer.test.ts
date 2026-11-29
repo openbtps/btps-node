@@ -157,7 +157,7 @@ describe('BtpsServer', () => {
     it('constructs with minimal options', () => {
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -170,7 +170,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         port: 5000,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -187,7 +187,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         tlsOptions,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
       });
       expect(server).toBeInstanceOf(BtpsServer);
     });
@@ -197,7 +197,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         onError,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -210,7 +210,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         middlewarePath: '/path/to/middleware',
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -228,7 +228,7 @@ describe('BtpsServer', () => {
         onError,
         tlsOptions,
         middlewarePath: '/path/to/middleware',
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
       });
       expect(server).toBeInstanceOf(BtpsServer);
     });
@@ -238,7 +238,7 @@ describe('BtpsServer', () => {
     beforeEach(() => {
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -314,7 +314,7 @@ describe('BtpsServer', () => {
         server = new BtpsServer({
           trustStore,
           port: 5000,
-          serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+          serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
           tlsOptions: {
             key: 'test-key',
             cert: 'test-cert',
@@ -419,7 +419,7 @@ describe('BtpsServer', () => {
     beforeEach(() => {
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -432,7 +432,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         onError,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -448,7 +448,7 @@ describe('BtpsServer', () => {
         () =>
           new BtpsServer({
             trustStore,
-            serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+            serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
             tlsOptions: {
               key: 'test-key',
               cert: 'test-cert',
@@ -462,7 +462,7 @@ describe('BtpsServer', () => {
     beforeEach(() => {
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -586,7 +586,7 @@ describe('BtpsServer', () => {
     beforeEach(() => {
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -625,7 +625,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         port: -1,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -638,7 +638,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         onError: undefined,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -651,7 +651,7 @@ describe('BtpsServer', () => {
       server = new BtpsServer({
         trustStore,
         middlewarePath: '',
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -668,7 +668,7 @@ describe('BtpsServer', () => {
       // Create separate server instances to avoid mock state issues
       const server1 = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -676,7 +676,7 @@ describe('BtpsServer', () => {
       });
       const server2 = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -737,7 +737,7 @@ describe('BtpsServer', () => {
       );
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -756,7 +756,7 @@ describe('BtpsServer', () => {
           connection: TEST_FILE,
           entityName: 'trusted_sender',
         }),
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -793,7 +793,7 @@ export default function () {
           entityName: 'trusted_sender',
         }),
         middlewarePath: middlewareFile,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -910,7 +910,7 @@ export default function () {
           entityName: 'trusted_sender',
         }),
         middlewarePath: middlewareFile,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -1310,7 +1310,7 @@ export default function () {
           connection: TEST_FILE,
           entityName: 'trusted_sender',
         }),
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -1426,7 +1426,7 @@ export default function () {
       trustStore = new DummyTrustStore();
       server = new BtpsServer({
         trustStore,
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',
@@ -3454,8 +3454,8 @@ export default function () {
           const rawWireLine = (expiredSocket.write as Mock).mock.calls[0][0] as string;
 
           // The 1.0.0 client never calls getSocket()/tls.connect() here -
-          // onData is reached directly, exactly as it would be once split2
-          // has framed a line off the real socket.
+          // onData is reached directly, exactly as it would be once the line
+          // framer has framed a line off the real socket.
           const client = new BtpsClient({ to: 'sender$domain.com' });
 
           const resolve = vi.fn();
@@ -3532,7 +3532,7 @@ export default function () {
         privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
       });
       const server = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', signer: new PemSigner(keys) },
+        serverIdentity: { identity: 'host$example.com', signer: new PemSigner(keys), selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         identityStore: new OneIdentityStore({
           selector: 'btps1',
@@ -3600,7 +3600,7 @@ export default function () {
       lookup: { version: string; keyChain?: true },
     ): Promise<BTPServerResponse> => {
       const server = new BtpsServer({
-        serverIdentity: { identity: 'admin$vendor.example', ...serverKeys },
+        serverIdentity: { identity: 'admin$vendor.example', ...serverKeys, selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         identityStore: store,
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
@@ -3699,7 +3699,7 @@ export default function () {
 
       // With neither a key record nor a chain, it is not found, as before.
       const server = new BtpsServer({
-        serverIdentity: { identity: 'admin$vendor.example', ...serverKeys },
+        serverIdentity: { identity: 'admin$vendor.example', ...serverKeys, selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         identityStore: new DnsIdentityStore([]),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
@@ -3759,7 +3759,7 @@ export default function () {
 
       // A lookup that does not ask for the chain is answered as before: not found here.
       const server = new BtpsServer({
-        serverIdentity: { identity: 'admin$vendor.example', ...serverKeys },
+        serverIdentity: { identity: 'admin$vendor.example', ...serverKeys, selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         identityStore: new DnsIdentityStore(fork),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
@@ -3806,16 +3806,16 @@ export default function () {
     };
     const makeServer = (maxArtifactSizeKb?: number) =>
       new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         maxArtifactSizeKb,
       });
 
     it('refuses an artifact over its limit with the limit in the message, then ends gently', async () => {
-      const { input, socket } = connect(makeServer(2048));
+      const { input, socket } = connect(makeServer(65537));
 
-      input.write(Buffer.alloc(2048 * 1024 + 1, 'a'));
+      input.write(Buffer.alloc(65537 * 1024 + 1, 'a'));
       await vi.waitFor(() => expect(socket.end).toHaveBeenCalled());
 
       expect(socket.destroy).not.toHaveBeenCalled();
@@ -3823,27 +3823,27 @@ export default function () {
       const written: BTPServerResponse = JSON.parse((socket.write as Mock).mock.calls[0]?.[0]);
       expect(written.type).toBe('btps_error');
       expect(written.status.ok).toBe(false);
-      expect(written.status.message).toBe(`${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: 2048 KB`);
+      expect(written.status.message).toBe(`${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: 65537 KB`);
     });
 
-    it('starts with a warning and the 1024 KB minimum when set lower', async () => {
+    it('starts with a warning and the 65536 KB every server takes when set lower', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const { input, socket } = connect(makeServer(100));
+      const { input, socket } = connect(makeServer(1024));
 
-      input.write(Buffer.alloc(1024 * 1024 + 1, 'a'));
+      input.write(Buffer.alloc(65536 * 1024 + 1, 'a'));
       await vi.waitFor(() => expect(socket.end).toHaveBeenCalled());
 
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('below the 1024 KB minimum'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('below the 65536 KB minimum'));
       const written: BTPServerResponse = JSON.parse((socket.write as Mock).mock.calls[0]?.[0]);
-      expect(written.status.message).toBe(`${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: 1024 KB`);
+      expect(written.status.message).toBe(`${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: 65536 KB`);
     });
 
     it('delivers the refusal over a real connection to a sender that is still sending', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
-        maxArtifactSizeKb: 1024,
+        maxArtifactSizeKb: 65536,
         connectionTimeoutMs: 2000,
       });
       // TCP, not TLS: losing an answer to a reset happens at the TCP level.
@@ -3873,7 +3873,7 @@ export default function () {
           const chunk = Buffer.alloc(64 * 1024, 'a');
           let sent = 0;
           const pump = () => {
-            while (sent < 4 * 1024 * 1024) {
+            while (sent < 68 * 1024 * 1024) {
               sent += chunk.length;
               if (!client.write(chunk)) {
                 client.once('drain', pump);
@@ -3887,7 +3887,7 @@ export default function () {
 
         const written: BTPServerResponse = JSON.parse(answer);
         expect(written.type).toBe('btps_error');
-        expect(written.status.message).toBe(`${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: 1024 KB`);
+        expect(written.status.message).toBe(`${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: 65536 KB`);
       } finally {
         tcp.close();
       }
@@ -3897,7 +3897,7 @@ export default function () {
   describe('the protocol version', () => {
     it('refuses a 1.0 artifact before any signature work, naming what it supports', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
       });
@@ -3942,7 +3942,7 @@ export default function () {
 
     it('refuses a sync sent to it directly, by any server, before any signature work', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
       });
@@ -4020,7 +4020,7 @@ export default function () {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       // An idle timeout far below how long the request takes: no minimum applies.
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         connectionTimeoutMs: 100,
@@ -4071,7 +4071,7 @@ export default function () {
   describe('several artifacts on one connection', () => {
     it('answers the next artifact after a middleware answered the one before', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         connectionTimeoutMs: 2000,
@@ -4135,7 +4135,7 @@ export default function () {
 
     it('gives each artifact the sender it names, not the first sender on the connection', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         connectionTimeoutMs: 2000,
@@ -4235,7 +4235,7 @@ export default function () {
 
     it('answers that artifact and keeps the connection for the next', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         connectionTimeoutMs: 2000,
@@ -4262,7 +4262,7 @@ export default function () {
 
     it('passes on a store that is briefly unavailable as 503, to send again later', async () => {
       const btps = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         connectionTimeoutMs: 2000,
@@ -4317,7 +4317,7 @@ export default function () {
       const store = new DummyTrustStore();
       store.getById = vi.fn(async (id: string) => records.find((r) => r.id === id));
       const server = new BtpsServer({
-        serverIdentity: { identity: bob, publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: bob, publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: store,
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
       });
@@ -4388,7 +4388,7 @@ export default function () {
   describe('getServerIdentity, which middleware can reach', () => {
     it('returns the identity and public key, never the private key', () => {
       const server = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'PUBLIC', privateKey: 'SECRET' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'PUBLIC', privateKey: 'SECRET', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
       });
@@ -4401,7 +4401,7 @@ export default function () {
   describe('control artifacts', () => {
     const control = async (action: 'PING' | 'QUIT') => {
       const server = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
       });
@@ -4449,7 +4449,7 @@ export default function () {
       });
       const errors: BTPErrorException[] = [];
       const server = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', ...keys },
+        serverIdentity: { identity: 'host$example.com', ...keys, selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         identityStore: new OneIdentityStore({
           selector: 'btps1',
@@ -4505,7 +4505,7 @@ export default function () {
         }
       }
       const server = new BtpsServer({
-        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new DummyTrustStore(),
         identityStore: new FailingIdentityStore({
           selector: 'btps1',
@@ -4618,7 +4618,7 @@ export default function () {
       const server = new BtpsServer({
         port: 3443,
         trustStore: new DummyTrustStore(),
-        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+        serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
         tlsOptions: {
           key: 'test-key',
           cert: 'test-cert',

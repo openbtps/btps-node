@@ -330,6 +330,8 @@ export type BTPIdentityResDoc = Omit<IdentityPubKeyRecord, 'createdAt'> & {
   identity?: string;
   /** Since 1.2, in a 1.2.0 answer to a lookup that asked: the identity's key chain, oldest first */
   keyChain?: BTPKeyChainRecord[];
+  /** Since 1.2, with `keyChain`: how long, in seconds, its asker may keep it, its owner's host's say */
+  maxCacheSeconds?: number;
 };
 
 /** "Created, with this id": the answer to a command that makes something, such as `draft.create`. */

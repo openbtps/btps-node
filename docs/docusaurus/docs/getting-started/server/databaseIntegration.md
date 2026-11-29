@@ -19,6 +19,7 @@ interface BtpsServerOptions {
     identity: string;
     publicKey: string;
     privateKey: string;
+    selector: string; // since 1.2, required
   };
   trustStore: AbstractTrustStore<BTPTrustRecord>;
   identityStore?: AbstractIdentityStore<BTPIdentityRecord>;
@@ -60,6 +61,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore, // Your custom implementation
   tlsOptions: {
@@ -168,6 +170,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore, // Your custom trust store
   identityStore, // Your custom identity store
@@ -204,6 +207,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore,
   tlsOptions: {
@@ -239,6 +243,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore,
   identityStore,
@@ -268,6 +273,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore,
   tlsOptions: {
@@ -356,6 +362,7 @@ const server = new BtpsServer({
     identity: process.env.SERVER_IDENTITY || 'admin$yourdomain.com',
     publicKey: readFileSync(process.env.SERVER_PUBLIC_KEY_PATH || './keys/public.pem', 'utf8'),
     privateKey: readFileSync(process.env.SERVER_PRIVATE_KEY_PATH || './keys/private.pem', 'utf8'),
+    selector: process.env.SERVER_SELECTOR || 'btps1', // the selector your key is published under
   },
   trustStore,
   identityStore,
@@ -554,6 +561,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore: multiTenantTrustStore,
   identityStore: multiTenantIdentityStore,

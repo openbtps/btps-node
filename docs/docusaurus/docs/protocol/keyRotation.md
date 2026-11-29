@@ -65,7 +65,7 @@ graph TD
    openssl rsa -in btps2.key.pem -pubout -out btps2.pub.pem
    ```
 
-2. **Sign the rotation record** with the old key and the new one (`signKeyRotation`), its `prev` the hash of the chain's last record (`keyChainRecordHash`), or `null` for the first. `at` is when the new key starts signing.
+2. **Sign the rotation record** with the old key and the new one (`signKeyRotation`), its `prev` the hash of the chain's last record (`keyChainRecordHash`), or `null` for the first. `at` is when the new key starts signing. Optionally give the old key's grace, `oldKeyValidSeconds`: how long after `at` it still signs, from 0 to 604800 (7 days). Without it the grace is a day. It is signed into the record, so every receiver applies the same grace ([Who decides](../features/keyRotation.md#who-decides)).
 
 3. **Add it to the identity's chain**, kept on the identity's record in your identity store (`keyChain`). From now on the host answers chain lookups with it. A host answers for an identity whose keys are in DNS from the chain alone.
 
@@ -75,14 +75,14 @@ graph TD
 
 6. **Sign with the new key**, naming its selector.
 
-7. **Retire the old key's DNS record after the grace.** A 1.2 receiver takes a key rotated away as planned for `retiredKeyGraceSeconds` (a day, by default) after the rotation, and then refuses it (`BTP_ERROR_KEY_RETIRED`), whatever DNS has. A 1.1 receiver reads DNS only: while you talk to 1.1 peers, keep the record at least that long, so artifacts already in flight are taken.
+7. **Retire the old key's DNS record after the grace.** A 1.2 receiver takes a key rotated away as planned for the grace its rotation gives (`oldKeyValidSeconds`, a day when it names none) after the rotation, and then refuses it (`BTP_ERROR_KEY_RETIRED`), whatever DNS has. A 1.1 receiver reads DNS only: while you talk to 1.1 peers, keep the record at least that long, so artifacts already in flight are taken.
 
 8. **Delete the old private key** once stored documents no longer need it ([below](#deleting-the-old-private-key)).
 
 | When                      | What                                                                                   |
 | ------------------------- | -------------------------------------------------------------------------------------- |
 | Day 0                     | sign the record, keep the chain, publish the new key, move `s=`, sign with the new key |
-| After the grace (a day)   | retire the old key's DNS record                                                        |
+| After the grace           | retire the old key's DNS record                                                        |
 | Once every side-car opens | delete the old private key                                                             |
 
 ## A compromised key
@@ -102,7 +102,7 @@ A key you no longer hold cannot sign its own rotation. The new key alone signs a
 
 Verifying never needs a private key; opening a document does, and one key both signs and is encrypted to. A signed artifact is never changed, so before deleting an old private key:
 
-1. wait until nothing more is encrypted to it: the DNS time-to-live of its record, caches, `maxArtifactAgeSeconds` and retries;
+1. wait until nothing more is encrypted to it: the DNS time-to-live of its record, caches, the 300-second `issuedAt` window and retries;
 2. give each stored document encrypted to it a **side-car**, the content key wrapped to the new key (`wrapContentKeyFor`), kept beside it, outside its signature;
 3. confirm every side-car opens its document with the new key (`contentKeyOpens`), and only then delete the old private key.
 
@@ -110,7 +110,7 @@ The [Key rotation](../features/keyRotation.md#delete-an-old-private-key) guide h
 
 ## What a receiver does
 
-A 1.2 server asks the sender's host for its chain on each arrival, keeps it for at most `keyChainMaxCacheSeconds` (300 seconds by default), and checks the key against it:
+A 1.2 server asks the sender's host for its chain on each arrival, keeps it for at most the `maxCacheSeconds` the host's answer gives (300 seconds when it gives none, never over 3600), and checks the key against it:
 
 | The key                                                        | The server                                     |
 | -------------------------------------------------------------- | ---------------------------------------------- |
@@ -123,7 +123,9 @@ A 1.2 server asks the sender's host for its chain on each arrival, keeps it for 
 
 A key to check a signature is found as a key to encrypt to is, at the selector the signature names: see [Finding a signature key](./specifications/key-rotation.md#finding-a-signature-key).
 
-A provider's own `keyResolver` that gives chains keeps each no longer than `keyChainMaxCacheSeconds` too: that is the longest a revoked key can still be taken.
+A provider's own `keyResolver` that gives chains keeps each no longer than its answer's `maxCacheSeconds` too: that is the longest a revoked key can still be taken.
+
+Both times are the key's owner's, not the receiver's. The grace is in the rotation record. The cache time is the owner's host's server option `keyChainCacheSeconds` (default 300, at most 3600), which it gives on each answer that carries a chain. So a revocation of your key reaches every 1.2 receiver within your `keyChainCacheSeconds`: an hour at most ([Who decides](../features/keyRotation.md#who-decides)).
 
 ## Troubleshooting
 

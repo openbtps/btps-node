@@ -56,7 +56,10 @@ import {
   BTP_ERROR_PERMISSION,
   BTP_ERROR_PERMISSION_REQUIRED,
   BTP_ERROR_VALIDATION,
+  BTPErrorException,
 } from '../../src/core/error/index.js';
+import { detailsOwed } from '../../src/core/trust/index.js';
+import type { BTPTransporterArtifact } from '../../src/core/server/types.js';
 
 vi.mock('dns/promises', async () => (await import('./zone.js')).dnsModule);
 
@@ -340,9 +343,11 @@ describe('journey: trust permissions in every combination that matters', () => {
   }
 });
 
-describe("journey: a person's request for details, held by the receiving server", () => {
-  // A person gives what they ask for to another person, never to an organisation; only the
-  // receiver's server knows which it is, from its entityTypeOf option.
+describe('journey: whether a request for details gives back what it asks, its receiver decides', () => {
+  // BTPS holds no request to giving back what it asks: every server passes it on as it is. A
+  // platform with a rule of its own applies it where it takes a request (onIncomingArtifact),
+  // here: a person asking an organisation gives nothing back, and asking a person gives back
+  // what it asks for (detailsOwed).
   let personHost: Provider;
   let shopHost: Provider;
   let plainHost: Provider;
@@ -350,10 +355,29 @@ describe("journey: a person's request for details, held by the receiving server"
 
   beforeAll(async () => {
     personHost = await startProvider('people.test');
-    shopHost = await startProvider('shops.test', {
-      server: { entityTypeOf: (id) => (id.startsWith('shop') ? 'organisation' : 'person') },
-    });
+    shopHost = await startProvider('shops.test');
     plainHost = await startProvider('plain.test');
+    // The shops platform's own rule, applied before a request reaches its user.
+    shopHost.use([
+      {
+        phase: 'before',
+        step: 'onArtifact',
+        handler: async (req, res) => {
+          const artifact = req.data?.artifact as BTPTransporterArtifact | undefined;
+          if (artifact?.type !== 'TRUST_REQ' || !artifact.permissions || !artifact.entityType)
+            return;
+          if (artifact.to.startsWith('shop')) return;
+          const [owed] = detailsOwed(artifact.permissions, artifact.entityType, artifact.given);
+          if (owed) {
+            res.sendError(
+              new BTPErrorException(BTP_ERROR_VALIDATION, {
+                cause: `asks for ${owed.asked} without giving ${owed.owed}`,
+              }),
+            );
+          }
+        },
+      },
+    ]);
   });
 
   afterAll(() => {
@@ -387,12 +411,14 @@ describe("journey: a person's request for details, held by the receiving server"
     return (await deliver(artifact)).response?.status;
   };
 
-  it('takes it for an organisation, which a person gives nothing in return', async () => {
-    expect(await ask(shopHost, 'shop', [])).toMatchObject({ ok: true });
+  it('is passed on as it is by a server with no rule of its own, for its user to decide', async () => {
+    expect(await ask(plainHost, 'alice', [])).toMatchObject({ ok: true });
+    expect(await ask(plainHost, 'shop', [])).toMatchObject({ ok: true });
   });
 
-  it('refuses it for a person unless the asker gives each detail it asks for', async () => {
+  it('is held to a platform’s own rule where it takes the request', async () => {
     const refused = { ok: false, code: 400, error: BTP_ERROR_VALIDATION.code };
+    expect(await ask(shopHost, 'shop', [])).toMatchObject({ ok: true });
     expect(await ask(shopHost, 'alice', [])).toMatchObject(refused);
     expect(await ask(shopHost, 'alice', ['detail:email'])).toMatchObject(refused);
     expect(await ask(shopHost, 'alice', ['detail:email', 'detail:dob'])).toMatchObject({
@@ -400,11 +426,12 @@ describe("journey: a person's request for details, held by the receiving server"
     });
   });
 
-  it('holds every receiver to be a person on a server that does not say', async () => {
-    expect(await ask(plainHost, 'shop', [])).toMatchObject({
-      ok: false,
-      code: 400,
-      error: BTP_ERROR_VALIDATION.code,
+  it('is never refused by BTPS when an organisation asks without giving back', async () => {
+    const shop = await addUser(shopHost, `shop-asker${++users}`);
+    const person = await addUser(plainHost, `carol${users}`);
+    const artifact = await artifactFrom(shop, person.identity, 'TRUST_REQ', request, {
+      extra: { permissions, entityType: 'organisation', issuedAt: new Date().toISOString() },
     });
+    expect((await deliver(artifact)).response?.status).toMatchObject({ ok: true });
   });
 });

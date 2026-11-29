@@ -79,7 +79,7 @@ const trustStore = new JsonTrustStore({ connection: './trust-store.json' });
 
 const server = new BtpsServer({
   port: 3443,
-  serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey },
+  serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey, selector: 'btps1' },
   trustStore,
   tlsOptions: { key, cert },
 });

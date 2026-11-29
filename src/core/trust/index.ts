@@ -32,3 +32,5 @@ export type {
 } from '@core/server/types.js';
 // A platform checks an opened trust request's or answer's values with these, as decryptVerify does.
 export { trustRequestProblem, trustResponseProblem } from '@core/server/schemas/trustValues.js';
+// Since 1.2: what a trust request asks for and does not give back, for a platform's own rule.
+export { detailsOwed } from '@core/server/schemas/artifacts/transporterSchema.js';

@@ -36,9 +36,10 @@ import { JsonTrustStore } from '@btps/sdk/trust';
 const trustStore = new JsonTrustStore({ connection: './trust.json' });
 const server = new BtpsServer({
   serverIdentity: {
-    identity: 'admin$example.com', // the domain's operator: it signs lookup answers, and every answer with signAnswers
+    identity: 'admin$example.com', // the domain's operator: since 1.2 it signs every answer
     publicKey: '-----BEGIN PUBLIC KEY-----...',
     privateKey: '-----BEGIN PRIVATE KEY-----...',
+    selector: 'btps1', // required since 1.2: the selector its key is published under
   },
   tlsOptions: {
     cert: '-----BEGIN CERTIFICATE-----...', // the server's TLS certificate
@@ -370,7 +371,7 @@ An identity's public key: from the `keyResolver` when given (else DNS), and when
 await client.lookupKeyChain(identity: string, from: string, options?: { replyTimeoutMs?: number }): Promise<BTPKeyChainLookup>
 ```
 
-Since 1.2. An identity's key chain, from its host's operator-signed answer: `{ status: 'chain', records, answer }`; `{ status: 'unavailable', reason }` when there is none to be had (a 1.1 host, no operator, no answer), and the identity's keys are left to DNS; `{ status: 'invalid', reason }` when the answer fails its checks. The host gets the connect timeout, then `replyTimeoutMs` (default `KEY_CHAIN_REPLY_TIMEOUT_MS`, 5 seconds). See [Key rotation](../features/keyRotation.md).
+Since 1.2. An identity's key chain, from its host's operator-signed answer: `{ status: 'chain', records, answer, maxCacheSeconds? }`, where `maxCacheSeconds` is how long the answer lets the chain be kept, when it says; `{ status: 'unavailable', reason }` when there is none to be had (a 1.1 host, no operator, no answer), and the identity's keys are left to DNS; `{ status: 'invalid', reason }` when the answer fails its checks. The host gets the connect timeout, then `replyTimeoutMs` (default `KEY_CHAIN_REPLY_TIMEOUT_MS`, 5 seconds). See [Key rotation](../features/keyRotation.md).
 
 ### resolveBtpsHostDnsTxt
 

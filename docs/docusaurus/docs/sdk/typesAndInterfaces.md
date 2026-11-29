@@ -19,13 +19,9 @@ Configuration options for the BTPS server.
 ```ts
 interface BtpsServerOptions {
   serverIdentity:
-    | { identity: string; publicKey: string; privateKey: string; selector?: string }
-    | { identity: string; signer: Signer; selector?: string };
-  signAnswers?: boolean;
+    | { identity: string; publicKey: string; privateKey: string; selector: string }
+    | { identity: string; signer: Signer; selector: string };
   keyResolver?: BtpsKeyResolver; // since 1.2
-  entityTypeOf?: (
-    identity: string,
-  ) => BTPEntityType | undefined | Promise<BTPEntityType | undefined>; // since 1.2
   trustStore: AbstractTrustStore<BTPTrustRecord>;
   identityStore?: AbstractIdentityStore<BTPIdentityRecord>;
   port?: number;
@@ -34,20 +30,19 @@ interface BtpsServerOptions {
   connectionTimeoutMs?: number;
   middlewarePath?: string;
   maxArtifactSizeKb?: number;
-  maxArtifactAgeSeconds?: number;
+  maxArtifactAgeSeconds?: number; // deprecated since 1.2
   maxInFlightPerConnection?: number;
-  maxConsecutiveInvalidLines?: number; // since 1.2
-  retiredKeyGraceSeconds?: number; // since 1.2
-  keyChainMaxCacheSeconds?: number; // since 1.2
+  maxArtifactsInFlight?: number; // since 1.2
+  maxArtifactsWaiting?: number; // since 1.2
+  keyChainCacheSeconds?: number; // since 1.2
+  maxAttachments?: BTPAttachmentLimits; // since 1.2
 }
 ```
 
 **Properties:**
 
-- `serverIdentity`: Required server identity: its identity, with its PEM public and private key, or with a `signer` holding the key elsewhere, such as a KMS (see [Keys Held Elsewhere](../protocol/security/keyManagement.md#keys-held-elsewhere-signer-and-decrypter)). Since 1.2, `selector` is the selector its key is published under; `signAnswers` needs it
-- `signAnswers`: Optional, since 1.2. Signs every answer, errors included, as `serverIdentity` under its `selector`, after the answer's `reqId` is set, so a device that requires its server's signature (`requireSignedBy`) can read it. Off by default. `serverIdentity` is the domain's operator (for example `admin$saas.example`), the same identity and key that signs identity-lookup answers, so a provider keeps one key pair. Every 1.1 and 1.2 client takes a lookup answer only from the operator, so a `serverIdentity` of any other identity would leave the host unable to answer lookups
+- `serverIdentity`: Required server identity: its identity, with its PEM public and private key, or with a `signer` holding the key elsewhere, such as a KMS (see [Keys Held Elsewhere](../protocol/security/keyManagement.md#keys-held-elsewhere-signer-and-decrypter)). Since 1.2, `selector` is required: the selector its key is published under. Without it the server throws `INVALID_CONFIG` when it is built. Since 1.2, the server signs every answer it gives, errors and refusals included, as `serverIdentity` under its `selector`, after the answer's `reqId` is set, so whoever it answers can tell the answer is the server's, and a device that requires its server's signature (`requireSignedBy`) can read it. Nothing turns it off. An answer the platform already signed keeps its signature. A PEM key signs at once; a `signer` is awaited for each answer, with the answers on one connection kept in order, so keep the key where signing is cheap. `serverIdentity` is the domain's operator (for example `admin$saas.example`), the same identity and key that signs identity-lookup answers, so a provider keeps one key pair. Every 1.1 and 1.2 client takes a lookup answer only from the operator, so a `serverIdentity` of any other identity would leave the host unable to answer lookups
 - `keyResolver`: Optional, since 1.2. Finds every key the server checks a signature with (a sender's, a delegator's, an attestor's), so a provider can cache them; see [BtpsKeyResolver](#btpskeyresolver). Without it, the server uses `createDefaultKeyResolver({ from })`, asking as its `serverIdentity`: each key is looked up in DNS, then, only when DNS has no record for it, from its identity's host. A resolver you give is asked in its place, so wrap one given `from` to keep finding keys that are not in DNS
-- `entityTypeOf`: Optional, since 1.2. Whether one of the platform's own addresses is a `person` or an `organisation`, asked when a person's trust request for details arrives for it: a person asking an organisation gives nothing in return, and asking a person gives what it asks for ([You give what you ask for](../features/trustPermissions.md#you-give-what-you-ask-for)). Without it, or when it returns `undefined` or throws, the receiver is held to be a person
 - `trustStore`: Required trust store instance for managing trust records
 - `identityStore`: Optional identity store instance for managing identity records
 - `port`: Optional port number (default: 3443)
@@ -55,12 +50,15 @@ interface BtpsServerOptions {
 - `tlsOptions`: Required TLS cert and key options. Use self signed cert for local development. Make sure to set rejectUnauthorized false when connecting using BtpsClient for local development
 - `connectionTimeoutMs`: Optional. Closes a connection after this long with no request being handled, in milliseconds (default: 30000, no minimum). A connection is never closed while one of its requests is handled, so a server under heavy load can set it low
 - `middlewarePath`: Optional path to middleware file
-- `maxArtifactSizeKb`: Optional largest artifact the server can accept, in KB, where 1 KB is 1024 bytes (default: 5120, that is 5 MB). An artifact over it is refused before it is read in full, with the limit in the error message, and the connection is closed. The minimum is 1024 (1 MB): a smaller value logs a warning and 1024 is used, and a value that is not a size logs a warning and the default is used. There is no maximum.
-- `maxArtifactAgeSeconds`: Optional time window, in seconds: how far a signed artifact's `issuedAt` may be from the server's clock, either way (default: 300, that is 5 minutes). An artifact outside it is refused after its signature is checked, with the window in the error message, and the connection stays open. The minimum is 60: a smaller value logs a warning and 60 is used, and a value that is not a time logs a warning and the default is used. There is no maximum. Within the window the same artifact can arrive more than once, so a platform treats `(from, id)` as unique.
+- `maxArtifactSizeKb`: Optional largest artifact the server can accept, in KB, where 1 KB is 1024 bytes (since 1.2, default: 65536, that is 64 MB; 5120 in 1.1). An artifact over it is refused before it is read in full, with the limit in the error message, and the connection is closed. Since 1.2 the minimum is 65536 (64 MB), what every server takes, so a sender within it is never refused for its size: a smaller value logs a warning and 65536 is used (the minimum was 1024 in 1.1), and a value that is not a size logs a warning and the default is used. There is no maximum.
+- `maxArtifactAgeSeconds`: Deprecated since 1.2: remove it, and 300 seconds applies. A sender's clock has to be within the same window at every server, so it may not work in a future release, where every server takes 300 seconds. Until then it works as in 1.1, and setting it logs a warning: `[BtpsServer] maxArtifactAgeSeconds is deprecated and may not work in a future release, where every server takes 300 seconds`. Optional time window, in seconds: how far a signed artifact's `issuedAt` may be from the server's clock, either way (default: 300, that is 5 minutes). An artifact outside it is refused after its signature is checked, with the window in the error message, and the connection stays open. The minimum is 60: a smaller value logs a warning and 60 is used, and a value that is not a time logs a warning and the default is used. There is no maximum. Within the window the same artifact can arrive more than once, so a platform treats `(from, id)` as unique.
 - `maxInFlightPerConnection`: Optional. How many requests one connection may have handled at once; at the limit the server stops reading it until one finishes. A request is handled until its answer is written (default: 32, minimum: 1)
-- `maxConsecutiveInvalidLines`: Optional, since 1.2. How many lines in a row one connection may send that the server cannot read; it answers the last and ends the connection (default: 10, minimum: 1)
-- `retiredKeyGraceSeconds`: Optional, since 1.2. How long a key its identity rotated away from as planned still signs for this server (default: 86400, one day). A key rotated with immediate expiry gets none: it is refused with `BTP_ERROR_KEY_REVOKED`, and one past its grace with `BTP_ERROR_KEY_RETIRED`. See [Key rotation](../features/keyRotation.md)
-- `keyChainMaxCacheSeconds`: Optional, since 1.2. The longest the server trusts an identity's key chain from a cache, and so the longest a revoked key can still be taken (default: 300). A `keyResolver` with `resolveKeyChain` keeps its own cache, and must honour it
+- `maxArtifactsInFlight`: Optional, since 1.2. How many artifacts the whole server may read and handle at once, over every connection. An artifact takes a place before its first byte is read, and gives it up once its answer is written; one that finds none waits (see `maxArtifactsWaiting`). A whole number above 0: any other value logs a warning and 1 is used. Default 2: two artifacts of the 64 MB every server takes need about 380 MB, so a server that sets nothing fits a 512 MB container. A place is held until its artifact is answered, whatever its size, so a busy server raises it for more small artifacts at once, or runs more instances. Set it from memory: a server holds about three times an artifact's size while it reads and checks it (see [Sizing a server for very large artifacts](../features/platformChecks.md#the-servers-own-limits)). It complements `maxInFlightPerConnection`, which bounds one connection and counts an artifact only once it is read whole
+- `maxArtifactsWaiting`: Optional, since 1.2. How many artifacts may wait for a place (`maxArtifactsInFlight`), served in order of arrival (default: 100, minimum: 0, where nothing waits). While one waits, the server reads nothing more from its connection, so TCP holds the sender and the artifact costs no memory, and `connectionTimeoutMs` does not close it. The next one past it is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503) and its connection ends gently, for its sender to send it again later. A value that is not a whole number logs a warning and the default is used, and one below 0 logs a warning and 0 is used
+- `keyChainCacheSeconds`: Optional, since 1.2. How long, in seconds, others may keep the key chains of this server's own identities: the server gives it as `maxCacheSeconds` on every `1.2.0` identity-lookup answer that carries a chain. It is the longest a revocation of one of its keys takes to reach receivers (default: 300, minimum: 0, maximum: 3600). A value above 3600 logs a warning and 3600 is used; a value that is not a whole number of 0 or more logs a warning and the default is used. Neither stops the server. How long a key rotated away as planned still signs is not set here: its owner gives it in the rotation record (`oldKeyValidSeconds`). How long this server keeps others' chains is each chain's own `maxCacheSeconds`. See [Who decides](../features/keyRotation.md#who-decides)
+- `maxAttachments`: Optional, since 1.2. How many attachments a `1.2.0` document may carry here: one number for every type, or one for each type, the rest at 20 ([BTPAttachmentLimits](#btpattachmentlimits-and-btpattachingdocumenttype)). Default 20 of each, minimum 20, maximum 1000. Every receiver takes 20, so a sender that sends no more is never refused for its count. A value below 20 or not a whole number logs a warning and 20 is used, and one above 1000 logs a warning and 1000 is used. Past it, the artifact is answered `BTP_ERROR_VALIDATION` (400), for example `a letter may carry at most 20 attachments here; it carries 21`. Only an unencrypted document is counted here: an encrypted one is counted where it is opened, with `decryptVerify`'s `maxAttachments`. See [Attachments](../protocol/specifications/limits.md#attachments)
+
+How fast an artifact with a place must arrive, and how many unreadable lines in a row end a connection, are not options: since 1.2 the protocol fixes them, the same at every server (see [Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)).
 
 The provider's own limit on details requests is middleware, since 1.2: `detailsRequestLimit` (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)).
 
@@ -106,7 +104,7 @@ interface BTPClientOptions {
 - `host`: Optional custom host override
 - `hostSelector`: Optional, with `host`: the selector of the host's key (default: 'btps1')
 - `hostOperator`: Optional, with `host`: the identity operating that host, which must sign its identity lookup answers. Without `host`, the operator comes from DNS (`op` in `_btps.host`)
-- `requireSignedBy`: Optional, since 1.2. Takes no answer but one signed by this identity under this selector, as a provider's own app expects of its server: its domain's operator (for example `admin$saas.example` under `btps1`); an unsigned answer, or one by any other signer, is refused before any key is looked up. The signer's identity compares without case; its selector exactly. The provider's server signs its answers with `signAnswers`. It applies to answers on this client's own connection, a device's commands to its provider: `resolveIdentity` looks a receiver's key up on a connection of its own and checks that the answer is signed by the domain's operator instead, so the pin never stands in the way of a lookup. An identity-lookup answer that arrives on the pinned connection itself is taken: with one key pair, the operator is the pinned signer
+- `requireSignedBy`: Optional, since 1.2. Takes no answer but one signed by this identity under this selector, as a provider's own app expects of its server: its domain's operator (for example `admin$saas.example` under `btps1`); an unsigned answer, or one by any other signer, is refused before any key is looked up. The signer's identity compares without case; its selector exactly. A 1.2 server signs every answer. It applies to answers on this client's own connection, a device's commands to its provider: `resolveIdentity` looks a receiver's key up on a connection of its own and checks that the answer is signed by the domain's operator instead, so the pin never stands in the way of a lookup. An identity-lookup answer that arrives on the pinned connection itself is taken: with one key pair, the operator is the pinned signer
 - `keyResolver`: Optional, since 1.2. Finds the keys the client checks and encrypts with: an answer's signer (`verify`), and in `resolveIdentity` the receiver's key (`encrypt`), asked in place of DNS, with the receiver's host still asked after it. `BtpsAgent` and `BtpsTransporter` take it too. See [BtpsKeyResolver](#btpskeyresolver)
 - `version`: Optional, with `host`: the protocol version the host record would give (default: the SDK's own, '1.2.0'). It is reported, never checked
 - `port`: Optional custom port override
@@ -320,7 +318,7 @@ interface BTPSyncOf {
 - `permissions`, `entityType`, `given`, `change`: Since 1.2, on `trust.request`: the permissions asked for, what owns the user's address, the details the user gives (their values go in the document: see [The values](../protocol/specifications/transporter-artifact.md#the-values-checked-when-opened)), and whether this changes an active trust. `entityType` is required with `permissions`. A request with `given` also needs `encryption`: details are never in the clear
 - `granted`, `entityType`: Since 1.2, on `trust.respond`, when accepting: the names granted, and what owns the user's address. An answer granting a `detail:` name also needs `encryption`: details are never in the clear
 - `cosignatures`: Since 1.2, on `event.send` only, and refused elsewhere: the [cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) the event carries on its envelope, 1 to 20, as `cosign` makes them. Whatever the protocol allows: the device's own answer (signed with the device key, no `selector`, its statement's `artifactId` the event's `id`), or, when the device's user is the originator, the cosignatures it forwards. The receiving server checks them as it checks any sender's
-- Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that does not give what it asks for, or names a permission that is not the protocol's, is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
+- Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that names a permission that is not the protocol's is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
 
 ### BTPConnection
 
@@ -1309,6 +1307,7 @@ const keyResolver: BtpsKeyResolver = {
 - **Keys outlive rotations.** A cached key outlives a rotation by up to the time it is kept, so keep it no longer than a sender's key is expected to stay published after it rotates.
 - **Don't cache a miss for long, or at all.** Otherwise a key published after the lookup stays "not found" for as long as the miss is kept.
 - **Without `from`, signature keys are DNS's alone.** A server given a resolver asks it in place of its own lookup. A resolver that wraps `createDefaultKeyResolver()` without `from` finds no signature key that is not in DNS, and a signature by a hosted identity is refused (`BTP_ERROR_RESOLVE_PUBKEY`).
+- **A chain is kept no longer than its answer says.** A resolver with `resolveKeyChain` that caches keeps each chain no longer than its answer's `maxCacheSeconds`, its owner's host's say: 300 when the answer has none, never over 3600. It may keep it less. `createDefaultKeyResolver({ from })` does this, keeps none when it is 0, and keeps a "no chain to be had" answer for 300 seconds.
 - **With `from`, a miss to encrypt to asks the host twice.** On a client, wrapping `createDefaultKeyResolver({ from })` makes the resolver ask the receiver's host itself, and then BTPS asks it again when the resolver returns nothing. A receiver whose key is in neither place is then asked twice.
 
 ### BTPSigningKey and BTPDecryptionKey
@@ -1349,6 +1348,7 @@ Since 1.2. What `checkDecryptedDocument` and `checkDocumentToSend` take beside t
 ```ts
 type BTPDocumentCheckOptions = {
   boundView?: 'whereDrawn';
+  maxAttachments?: BTPAttachmentLimits; // since 1.2
 };
 
 type BTPDocumentEnvelope = Record<string, unknown> & {
@@ -1358,13 +1358,32 @@ type BTPDocumentEnvelope = Record<string, unknown> & {
 };
 ```
 
-| Field                                | Type           | Required | What it says                                                                                                                                                                                                                |
-| ------------------------------------ | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BTPDocumentCheckOptions.boundView`  | `'whereDrawn'` | No       | Do not check the document's BoundView here. Only when the BoundView is drawn with `@btps/boundview`'s `renderBoundView`, which checks it before it draws and draws none that fails. Left out, the BoundView is checked here |
-| `BTPDocumentEnvelope.type`           | `string`       | No       | The artifact's type, such as `'BTPS_DOC'`: which schema checks the document                                                                                                                                                 |
-| `BTPDocumentEnvelope.version`        | `string`       | No       | The artifact's version: under which version the schema checks the document                                                                                                                                                  |
-| `BTPDocumentEnvelope.documentType`   | `string`       | No       | The type the envelope names. The document must be that type (`BTP_ERROR_DOCUMENT_TYPE_MISMATCH`)                                                                                                                            |
-| `BTPDocumentEnvelope` (other fields) | `unknown`      | No       | The rest of the artifact as it arrived, which some rules compare the document with: `id`, `from` and `to` for an event, and `given`, `granted` and `details` for a trust request, a trust answer and a details response     |
+| Field                                    | Type                  | Required | What it says                                                                                                                                                                                                                          |
+| ---------------------------------------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BTPDocumentCheckOptions.boundView`      | `'whereDrawn'`        | No       | Do not check the document's BoundView here. Only when the BoundView is drawn with `@btps/boundview`'s `renderBoundView`, which checks it before it draws and draws none that fails. Left out, the BoundView is checked here           |
+| `BTPDocumentCheckOptions.maxAttachments` | `BTPAttachmentLimits` | No       | Since 1.2. How many attachments a `1.2.0` document may carry: what this provider takes (`checkDecryptedDocument`, 20 to 1000) or sends (`checkDocumentToSend`, 0 to 1000). 20 of each when not given. Past it: `BTP_ERROR_VALIDATION` |
+| `BTPDocumentEnvelope.type`               | `string`              | No       | The artifact's type, such as `'BTPS_DOC'`: which schema checks the document                                                                                                                                                           |
+| `BTPDocumentEnvelope.version`            | `string`              | No       | The artifact's version: under which version the schema checks the document                                                                                                                                                            |
+| `BTPDocumentEnvelope.documentType`       | `string`              | No       | The type the envelope names. The document must be that type (`BTP_ERROR_DOCUMENT_TYPE_MISMATCH`)                                                                                                                                      |
+| `BTPDocumentEnvelope` (other fields)     | `unknown`             | No       | The rest of the artifact as it arrived, which some rules compare the document with: `id`, `from` and `to` for an event, and `given`, `granted` and `details` for a trust request, a trust answer and a details response               |
+
+### BTPAttachmentLimits and BTPAttachingDocumentType
+
+Since 1.2. How many attachments a provider takes or sends in a `1.2.0` document: one number for every type, or one for each type, the rest at 20. Exported from `@btps/sdk/server` and `@btps/sdk/crypto`. See [Attachments](../protocol/specifications/limits.md#attachments).
+
+```ts
+type BTPAttachingDocumentType = 'invoice' | 'receipt' | 'payslip' | 'letter' | 'agreement';
+
+type BTPAttachmentLimits = number | Partial<Record<BTPAttachingDocumentType, number>>;
+```
+
+| Where it is given                                                          | Side    | Range      | Default    |
+| -------------------------------------------------------------------------- | ------- | ---------- | ---------- |
+| `BtpsServerOptions.maxAttachments`                                         | receive | 20 to 1000 | 20 of each |
+| `decryptVerify`'s `options.maxAttachments`, `checkDecryptedDocument`'s     | receive | 20 to 1000 | 20 of each |
+| `BTPCryptoOptions.maxAttachments` (`signEncrypt`), `checkDocumentToSend`'s | send    | 0 to 1000  | 20 of each |
+
+Whole numbers only. A value that is not whole logs a warning and 20 is used; one above 1000 logs a warning and 1000 is used. To receive, one below 20 logs a warning and 20 is used: every receiver takes at least 20. An agreement's `acceptance.terms` are its attachments, so they are held to the same number.
 
 ### ParsedIdentity
 
@@ -1772,8 +1791,8 @@ type BTPDetailPermission =
   | 'detail:phone'
   | 'detail:address'
   | 'detail:taxNo'
-  | 'detail:dob' // a person's
-  | 'detail:registrationNumber'; // an organisation's
+  | 'detail:dob' // a date of birth
+  | 'detail:registrationNumber'; // a registration number
 type BTPPermissionName = BTPSendPermission | BTPDetailPermission;
 
 interface BTPPermission {
@@ -2485,8 +2504,11 @@ interface BTPCryptoOptions {
     mode: EncryptionMode;
   };
   versionFallback?: boolean; // since 1.2: false refuses a trust request with permissions to a 1.1 receiver
+  maxAttachments?: BTPAttachmentLimits; // since 1.2: how many attachments a document this sender encrypts may carry
 }
 ```
+
+Since 1.2, `maxAttachments` is the sender's own limit: one number for every type, or one for each type, 0 to 1000; 20 of each when not given. `signEncrypt` refuses to encrypt a document past it, with `BTP_ERROR_VALIDATION`. Sending more than 20 is the sender's choice: a receiver that takes only the 20 every receiver takes refuses it. See [BTPAttachmentLimits](#btpattachmentlimits-and-btpattachingdocumenttype).
 
 ### BTPCryptoResponse
 
@@ -2834,7 +2856,7 @@ type BTPKeyRotation = {
   at: string;
   prev: string | null; // keyChainRecordHash of the record before, null for the first
 } & (
-  | { expiry: 'planned' }
+  | { expiry: 'planned'; oldKeyValidSeconds?: number } // the old key's grace: 0 to 604800, 86400 when absent
   | { expiry: 'immediate'; compromisedSince: string; reason: BTPKeyExpiryReason }
 );
 
@@ -2865,6 +2887,7 @@ type BTPKeyChainKey = {
   validFrom?: string;
   validUntil?: string;
   rotatedAway?: 'planned' | 'immediate';
+  graceSeconds?: number; // rotated away as planned: its rotation's oldKeyValidSeconds, when given
   compromisedSince?: string;
   reason?: BTPKeyExpiryReason;
   expiredAt?: string;
@@ -2875,7 +2898,12 @@ type BTPKeyChainDns = { kind: 'hostOnly' } | { kind: 'published'; fingerprints: 
 
 // What asking an identity's host for its chain gave (BtpsClient.lookupKeyChain)
 type BTPKeyChainLookup =
-  | { status: 'chain'; records: BTPKeyChainRecord[]; answer?: BTPServerResponse }
+  | {
+      status: 'chain';
+      records: BTPKeyChainRecord[];
+      answer?: BTPServerResponse;
+      maxCacheSeconds?: number; // how long the answer lets it be kept, when it says
+    }
   | { status: 'unavailable'; reason: string }
   | { status: 'invalid'; reason: string };
 

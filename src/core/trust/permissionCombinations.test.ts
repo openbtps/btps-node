@@ -22,7 +22,10 @@ import {
   IDENTITY_DETAIL,
   SEND_PERMISSIONS,
 } from '@core/server/constants/permissions.js';
-import { BtpTransporterArtifactSchema } from '@core/server/schemas/artifacts/transporterSchema.js';
+import {
+  BtpTransporterArtifactSchema,
+  detailsOwed,
+} from '@core/server/schemas/artifacts/transporterSchema.js';
 import {
   detailsNamesRefusal,
   documentTypeRefusal,
@@ -197,54 +200,54 @@ describe('every grant and request on the envelope, for each kind of address', ()
     expect(takes({ ...envelope('TRUST_REQ', {}), version: '1.1.0' })).toBe(true);
   });
 
-  it("grants any names but the other kind's own identity detail", () => {
+  it('takes any names granted or given, by either kind: what a party shares is its own to decide', () => {
     for (const entityType of ENTITY_TYPES) {
-      const other = IDENTITY_DETAIL[entityType === 'person' ? 'organisation' : 'person'];
       for (const granted of GRANTS.filter((names) => names.length > 0)) {
         expect(
           takes(envelope('TRUST_RES', { granted, entityType })),
           `${entityType} granting [${granted.join(', ')}]`,
-        ).toBe(!granted.includes(other));
+        ).toBe(true);
       }
-    }
-  });
-
-  it('holds an organisation to giving each detail it asks for, a date of birth swapping for a registration number', () => {
-    const gives = (name: BTPDetailPermission) =>
-      (Object.values(IDENTITY_DETAIL) as string[]).includes(name)
-        ? IDENTITY_DETAIL.organisation
-        : name;
-    for (const details of subsets(DETAIL_PERMISSIONS).filter((names) => names.length > 0)) {
       const permissions = [
         { name: 'send:invoice', required: true },
-        ...details.map((name) => ({ name, required: false })),
+        { name: 'detail:email', required: false },
       ];
-      const owed = [...new Set(details.map(gives))];
-      const request = (given: string[]) =>
-        envelope('TRUST_REQ', { permissions, entityType: 'organisation', given });
-      const label = `organisation asking [${details.join(', ')}]`;
-
-      expect(takes(request(owed)), label).toBe(true);
-      for (const left of owed) {
+      for (const given of [['detail:dob'], ['detail:registrationNumber']]) {
         expect(
-          takes(request(owed.filter((name) => name !== left))),
-          `${label} without ${left}`,
-        ).toBe(false);
+          takes(envelope('TRUST_REQ', { permissions, entityType, given })),
+          `${entityType} giving [${given.join(', ')}]`,
+        ).toBe(true);
       }
     }
   });
 
-  it("leaves a person's request to the receiving server, which alone knows what the receiver is", () => {
-    for (const details of subsets(DETAIL_PERMISSIONS).filter((names) => names.length > 0)) {
-      const permissions = [
-        { name: 'send:invoice', required: true },
-        ...details.map((name) => ({ name, required: false })),
-      ];
-      expect(
-        takes(envelope('TRUST_REQ', { permissions, entityType: 'person', given: [] })),
-        `person asking [${details.join(', ')}]`,
-      ).toBe(true);
+  it('takes a request from either kind, whatever it gives back for what it asks: its receiver decides', () => {
+    for (const entityType of ['person', 'organisation'] as const) {
+      for (const details of subsets(DETAIL_PERMISSIONS).filter((names) => names.length > 0)) {
+        const permissions = [
+          { name: 'send:invoice', required: true },
+          ...details.map((name) => ({ name, required: false })),
+        ];
+        expect(
+          takes(envelope('TRUST_REQ', { permissions, entityType, given: [] })),
+          `${entityType} asking [${details.join(', ')}], giving nothing`,
+        ).toBe(true);
+      }
     }
+  });
+
+  it('says what a request asks for and does not give back, a date of birth swapping for a registration number', () => {
+    const permissions = [
+      { name: 'detail:email', required: false },
+      { name: 'detail:dob', required: false },
+    ];
+    expect(detailsOwed(permissions, 'organisation', [])).toEqual([
+      { asked: 'detail:email', owed: 'detail:email' },
+      { asked: 'detail:dob', owed: IDENTITY_DETAIL.organisation },
+    ]);
+    expect(
+      detailsOwed(permissions, 'organisation', ['detail:email', IDENTITY_DETAIL.organisation]),
+    ).toEqual([]);
   });
 });
 

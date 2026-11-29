@@ -34,7 +34,7 @@ sequenceDiagram
 - Keys should be rotated regularly, so a key that leaks unnoticed stops being taken. Rotation is not forward secrecy: a document stays readable by whoever holds the private key it was encrypted to.
 - When rotating keys:
   1. Generate a new key pair.
-  2. Since 1.2, sign a rotation record with both keys (`signKeyRotation`) and keep it in the identity's key chain (the identity store's `keyChain`), which the identity's host serves. Receivers then take the old key for `retiredKeyGraceSeconds` (a day by default) and refuse it after.
+  2. Since 1.2, sign a rotation record with both keys (`signKeyRotation`) and keep it in the identity's key chain (the identity store's `keyChain`), which the identity's host serves. Receivers then take the old key for the grace the record gives (`oldKeyValidSeconds`, a day by default, at most 7 days) and refuse it after.
   3. Publish the new public key under a new selector, then change `s=` in `_btps.host` to it. Don't overwrite the old selector's record: receivers verify each artifact with the key at the selector it names. See [Key Rotation](../keyRotation.md).
   4. Keep the old private key until every document encrypted to it opens with the new one: wrap each content key again (`wrapContentKeyFor`) and confirm it (`contentKeyOpens`) before deleting the old key.
 - A device's key history is kept on its trust record (`keyHistory`); an identity's, since 1.2, in its key chain.
@@ -174,7 +174,11 @@ Then pass them wherever a key is taken:
 
 ```ts
 const server = new BtpsServer({
-  serverIdentity: { identity: 'admin$yourdomain.com', signer: new KmsSigner(signingKeyArn) }, // the domain's operator
+  serverIdentity: {
+    identity: 'admin$yourdomain.com', // the domain's operator
+    signer: new KmsSigner(signingKeyArn),
+    selector: 'btps1',
+  },
   trustStore,
   tlsOptions,
 });
@@ -187,6 +191,8 @@ const { payload, error } = await decryptVerify(
 ```
 
 The public key published in DNS for the identity is the KMS key's public key. A failure inside the key holder (KMS unreachable, access denied) fails the call that needed it; the SDK never falls back to another key.
+
+**The server's key signs every answer.** Since 1.2, a `BtpsServer` signs every answer it gives with its `serverIdentity` key. A PEM key held in memory signs at once, in about a millisecond. A `signer` is awaited, with the answers on one connection kept in order, so a signer that calls KMS each time makes one KMS call per answer. Keep the server's key where signing is cheap.
 
 ## Best Practices
 

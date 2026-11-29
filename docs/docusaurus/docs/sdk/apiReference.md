@@ -442,7 +442,7 @@ Since 1.2, a `TRUST_REQ` payload carrying `permissions` is composed for its rece
   - `document` (`T`, required): The document payload.
   - `selector` (`string`, optional): The sender's own selector, the one its signing key is published at (e.g., 'btps2' after a rotation). The receiver uses it to find the key that verifies the signature. The receiver's key for encryption is found at the selector the receiver's own host record names: in DNS first, then, when DNS has none, from the receiver's host, in an answer its domain's operator signed.
   - `[key: string]` (`unknown`): Additional metadata fields.
-- `options` (`BTPCryptoOptions`, optional): Signature and encryption options.
+- `options` (`BTPCryptoOptions`, optional): Signature and encryption options. Since 1.2, `maxAttachments` ([BTPAttachmentLimits](./typesAndInterfaces.md#btpattachmentlimits-and-btpattachingdocumenttype)): how many attachments a document this sender encrypts may carry, one number or one for each type, 0 to 1000; 20 of each when not given. A document past it is not encrypted: `BTP_ERROR_VALIDATION`. Sending more than 20 risks a refusal by a receiver that takes only the 20 every receiver takes ([Attachments](../protocol/specifications/limits.md#attachments)).
 - `lookup` (`ReceiverKeyLookup`, optional): `{ btpMtsOptions, keyResolver }`. `btpMtsOptions` is the TLS options for the connection to the receiver's host, used only when DNS has no key. Since 1.2, `keyResolver` ([BtpsKeyResolver](./typesAndInterfaces.md#btpskeyresolver)) is asked for the receiver's key (`encrypt`) in place of DNS, and the host is still asked when it has none.
 
 **Returns:**
@@ -482,7 +482,8 @@ decryptVerify<T>(
   encryptedPayload: VerifyEncryptedPayload<T>,
   receiverKey?: BTPDecryptionKey,
   contentKey?: string,
-  cosignatureKeys?: (string | null)[]
+  cosignatureKeys?: (string | null)[],
+  options?: Pick<BTPDocumentCheckOptions, 'maxAttachments'> // since 1.2
 ): Promise<BTPCryptoResponse<T>>
 ```
 
@@ -502,6 +503,7 @@ Since 1.2, when the artifact carries `cosignatures`, it holds each to the docume
 - `receiverKey` (`string | Decrypter`, optional): Receiver's private key (PEM) for decryption, or a [Decrypter](./typesAndInterfaces.md#decrypter) holding it elsewhere.
 - `contentKey` (`string`, optional, since 1.2): the document's content key wrapped to `receiverKey`, in place of the envelope's `encryptedKey`: a device's `agentKey.key`. The signature is still checked over the artifact as sent. `BtpsAgent.openResult` passes it.
 - `cosignatureKeys` (`(string | null)[]`, optional, since 1.2): each cosignature's content key wrapped to `receiverKey`, by position, in place of the recipient's own `wrappedKey`: a device's `agentKey.cosignatureKeys`. There must be one for each cosignature, and a cosignature addressed to the receiver with `null` is refused (`BTP_ERROR_SIG_VERIFICATION`). `BtpsAgent.openResult` passes it.
+- `options` (`{ maxAttachments?: BTPAttachmentLimits }`, optional, since 1.2, the 6th argument): `maxAttachments` is how many attachments this provider takes in a document it opens, one number or one for each type, 20 to 1000 ([BTPAttachmentLimits](./typesAndInterfaces.md#btpattachmentlimits-and-btpattachingdocumenttype)). Without it, 20 of each. An opened document past it returns `BTP_ERROR_VALIDATION`, for example `a letter may carry at most 20 attachments here; it carries 21`. Give it the same number as your server's `maxAttachments`: the server cannot count an encrypted document's attachments, so they are counted here ([Attachments](../protocol/specifications/limits.md#attachments)).
 
 **Returns:**
 
@@ -548,13 +550,15 @@ A document with its files held apart, each attachment's `content` empty (`''`) w
 
 With `{ boundView: 'whereDrawn' }`, the document's BoundView is not checked here. Use it only when the BoundView is drawn with `@btps/boundview`'s `renderBoundView`, which checks it before it draws and draws none that fails. Otherwise leave the option out, and the BoundView is checked here.
 
+With `{ maxAttachments }` ([BTPAttachmentLimits](./typesAndInterfaces.md#btpattachmentlimits-and-btpattachingdocumenttype)), a `BTPS_DOC` document is held to that many attachments: what this provider takes, 20 to 1000, for `checkDecryptedDocument`, and what it sends, 0 to 1000, for `checkDocumentToSend`. Give each the number you give `decryptVerify` and `signEncrypt`. Left out, 20 of each. Past it: `BTP_ERROR_VALIDATION` ([Attachments](../protocol/specifications/limits.md#attachments)).
+
 See [Opening a large artifact, start to finish](../protocol/security/decryption.md#opening-a-large-artifact-start-to-finish).
 
 **Arguments:**
 
 - `document` (`unknown`, required): The opened document, or the document to send. Its files may be held apart, as above.
 - `envelope` (`BTPDocumentEnvelope`, required): The artifact without its `document`: at least its `type`, `version` and, when it has one, `documentType`. For `checkDecryptedDocument`, the whole envelope as it arrived, since some rules compare the document with other fields (`id`, `from`, `to`, `given`, `granted`, `details`). See [BTPDocumentEnvelope](./typesAndInterfaces.md#btpdocumentcheckoptions-and-btpdocumentenvelope).
-- `options` (`BTPDocumentCheckOptions`, optional): `{ boundView: 'whereDrawn' }`, as above.
+- `options` (`BTPDocumentCheckOptions`, optional): `{ boundView: 'whereDrawn' }` and, since 1.2, `{ maxAttachments }`, as above.
 
 **Returns:**
 
@@ -1337,7 +1341,7 @@ Building blocks for a custom `Decrypter`. `assertFullLengthAuthTag` throws `BTP_
 | ------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MIN_RSA_KEY_BITS`                    | `2048`                               | The smallest RSA key the SDK encrypts to. `encryptRSA` refuses a smaller one with `BTP_ERROR_UNSUPPORTED_ENCRYPT`                            |
 | `DEFAULT_ALPHABET`                    | `'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'` | The characters `generateUserToken` draws from: Crockford Base32, without look-alike characters                                               |
-| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` | `300`                                | Since 1.2: the longest a key chain is trusted from a cache unless a server sets `keyChainMaxCacheSeconds`. Also from `@btps/sdk/server/core` |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` | `300`                                | Since 1.2: how long a key chain is kept when its lookup answer gives no `maxCacheSeconds`. Also from `@btps/sdk/server/core`                 |
 
 ---
 
@@ -1391,7 +1395,7 @@ Since 1.2. Who signed a transporter artifact, checked exactly as a `BtpsServer` 
 - **Not delegated:** against the sender's own key, at the artifact's selector.
 - **Delegated:** the delegation must be allowed, by the sender itself or its domain's operator. It must be attested by the operator when the sender delegates for itself, and signed by its delegator, each against their own keys. Then the artifact must be signed by the delegated agent's key.
 
-`keyResolver` finds each key in place of DNS. Without one, each key is looked up in DNS only; pass `createDefaultKeyResolver({ from })` to find a key that is not in DNS from its identity's host, as a server does ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)). With `keyChains` (`resolveKeyChain`, `retiredKeyGraceSeconds`), each key is also checked against its identity's key chain, as a server does, and one rotated away past its grace or revoked is refused (`BTP_ERROR_KEY_RETIRED`, `BTP_ERROR_KEY_REVOKED`).
+`keyResolver` finds each key in place of DNS. Without one, each key is looked up in DNS only; pass `createDefaultKeyResolver({ from })` to find a key that is not in DNS from its identity's host, as a server does ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)). With `keyChains` (`resolveKeyChain`, and `anyAge` for what others already took), each key is also checked against its identity's key chain, as a server does, and one rotated away past the grace its rotation gives, or revoked, is refused (`BTP_ERROR_KEY_RETIRED`, `BTP_ERROR_KEY_REVOKED`). The grace is the key owner's (`oldKeyValidSeconds`), never the checker's. With `anyAge`, a key rotated away as planned holds whatever its age, as for a forwarded cosignature.
 
 On success `signerKey` is the key that signed the artifact itself, the one to pass to `decryptVerify`. `BtpsAgent.openResult` uses it, so a device runs a server's signature steps and finds the sender's key as a server does. It passes no `keyChains`, so unlike a server, a device checks no key chain.
 
@@ -1439,7 +1443,7 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 | `CONTROL_ACTIONS`                  | `'QUIT'`, `'PING'`                                                                                                                                                                                                                                                              |
 | `DETAILS_ARTIFACT_TYPES`           | Since 1.2: `'DETAILS_CHANGED'`, `'DETAILS_REQ'`, `'DETAILS_RES'`. Also from `@btps/sdk/trust`                                                                                                                                                                                   |
 | `PERMISSION_ENVELOPE_FIELDS`       | Since 1.2: each envelope field of trust permissions and the artifact types it is on: `permissions`, `given`, `change` on `TRUST_REQ`; `granted` on `TRUST_RES`; `entityType` on both; `documentType` on `BTPS_DOC`; `details` on the details types. Also from `@btps/sdk/trust` |
-| `IDENTITY_DETAIL`                  | Since 1.2: the one detail each kind gives that the other never does: `person` → `'detail:dob'`, `organisation` → `'detail:registrationNumber'`. Also from `@btps/sdk/trust`                                                                                                     |
+| `IDENTITY_DETAIL`                  | Since 1.2: what `detailsOwed` counts as each kind's return: `person` → `'detail:dob'`, `organisation` → `'detail:registrationNumber'`. Not a protocol rule: either kind may give either. Also from `@btps/sdk/trust`                                                            |
 
 ---
 
@@ -1447,12 +1451,14 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 
 | Export                             | Value                                       | What it is                                                                                                                                                                  |
 | ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                                     |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets the deprecated `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                      |
 | `BTPS_DNS_HOST_NAME_SPACE`         | `'_btps.host'`                              | The DNS name a domain's host record is published under: `_btps.host.<domain>`                                                                                               |
 | `BTPS_DNS_IDENTITY_NAME_SPACE`     | `'_btps.identity'`                          | The DNS name an identity's key is published under: `<selector>._btps.identity.<account>.<domain>`                                                                           |
 | `CURRENCY_CODES`                   | ISO 4217 codes                              | Every currency code a money field takes (`CurrencyCode`)                                                                                                                    |
 | `CURRENCY_DECIMALS`                | `{ JPY: 0, KWD: 3, ... }`                   | The decimal places of each currency whose minor unit is not two hundredths; every other code has 2. Fixed here so every receiver writes an amount the same way              |
 | `BTPS_FIELD_LIMITS`                | `{ trustRequest: { name: 200, ... }, ... }` | The longest each field may be: a text in characters, a list in entries, a record in keys. Every provider takes the same; see [Limits](../protocol/specifications/limits.md) |
+
+Since 1.2, one value of `BTPS_FIELD_LIMITS` is not the same at every provider: `documentAttachments`, `{ standard: 20, ceiling: 1000 }`, how many attachments a `1.2.0` document carries. Every receiver takes the standard, and a provider may take more, up to the ceiling, with `maxAttachments` ([Attachments](../protocol/specifications/limits.md#attachments)).
 
 ---
 
@@ -1481,19 +1487,26 @@ export default () => createDefaultMiddleware();
 
 ### Server defaults and minimums
 
-Each is the value a `BtpsServerOptions` setting takes when it is not set, or the lowest it may be set to.
+Each is the value a `BtpsServerOptions` setting takes when it is not set, or the lowest it may be set to. Since 1.2, the values the protocol fixes for every server are here too, with no setting ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)), and so are the key rotation times: a key owner's defaults and the most it may give ([Who decides](../features/keyRotation.md#who-decides)).
 
-| Constant                               | Value   | Setting                                                   |
-| -------------------------------------- | ------- | --------------------------------------------------------- |
-| `DEFAULT_MAX_ARTIFACT_SIZE_KB`         | `5120`  | `maxArtifactSizeKb` default: 5 MB                         |
-| `MIN_MAX_ARTIFACT_SIZE_KB`             | `1024`  | `maxArtifactSizeKb` minimum: 1 MB                         |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`     | `300`   | `maxArtifactAgeSeconds` default: 5 minutes                |
-| `MIN_MAX_ARTIFACT_AGE_SECONDS`         | `60`    | `maxArtifactAgeSeconds` minimum: 1 minute                 |
-| `DEFAULT_CONNECTION_TIMEOUT_MS`        | `30000` | `connectionTimeoutMs` default: 30 seconds                 |
-| `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION` | `32`    | `maxInFlightPerConnection` default                        |
-| `MIN_MAX_IN_FLIGHT_PER_CONNECTION`     | `1`     | `maxInFlightPerConnection` minimum: one request at a time |
-| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`    | `86400` | Since 1.2: `retiredKeyGraceSeconds` default: 1 day        |
-| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS`  | `300`   | Since 1.2: `keyChainMaxCacheSeconds` default              |
+| Constant                               | Value    | Setting                                                                                                            |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `DEFAULT_MAX_ARTIFACT_SIZE_KB`         | `65536`  | Since 1.2: `maxArtifactSizeKb` default: 64 MB (5 MB in 1.1)                                                        |
+| `MIN_MAX_ARTIFACT_SIZE_KB`             | `65536`  | Since 1.2: `maxArtifactSizeKb` minimum: 64 MB, what every server takes (1 MB in 1.1)                               |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`     | `300`    | `maxArtifactAgeSeconds` default: 5 minutes, the window every server will take (the option is deprecated since 1.2) |
+| `MIN_MAX_ARTIFACT_AGE_SECONDS`         | `60`     | `maxArtifactAgeSeconds` minimum: 1 minute                                                                          |
+| `DEFAULT_CONNECTION_TIMEOUT_MS`        | `30000`  | `connectionTimeoutMs` default: 30 seconds                                                                          |
+| `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION` | `32`     | `maxInFlightPerConnection` default                                                                                 |
+| `MIN_MAX_IN_FLIGHT_PER_CONNECTION`     | `1`      | `maxInFlightPerConnection` minimum: one request at a time                                                          |
+| `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`      | `2`      | Since 1.2: `maxArtifactsInFlight` default                                                                          |
+| `DEFAULT_MAX_ARTIFACTS_WAITING`        | `100`    | Since 1.2: `maxArtifactsWaiting` default                                                                           |
+| `ARTIFACT_READ_GRACE_MS`               | `30000`  | Since 1.2, fixed by the protocol: how long an artifact with a place may take before its pace counts: 30 seconds    |
+| `MIN_ARTIFACT_BYTES_PER_SECOND`        | `65536`  | Since 1.2, fixed by the protocol: the slowest an artifact with a place may then arrive: 64 KB a second             |
+| `MAX_CONSECUTIVE_INVALID_LINES`        | `10`     | Since 1.2, fixed by the protocol: unreadable lines in a row before a connection is answered and ended              |
+| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`    | `86400`  | Since 1.2: a rotation's `oldKeyValidSeconds` when it gives none: 1 day                                             |
+| `MAX_OLD_KEY_VALID_SECONDS`            | `604800` | Since 1.2: the most a rotation's `oldKeyValidSeconds` may be: 7 days                                               |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS`  | `300`    | Since 1.2: `keyChainCacheSeconds` default, and how long a chain is kept when its answer gives no `maxCacheSeconds` |
+| `MAX_KEY_CHAIN_CACHE_SECONDS`          | `3600`   | Since 1.2: `keyChainCacheSeconds` and `maxCacheSeconds` maximum: 1 hour                                            |
 
 Every server setting and field limit: [Limits](../protocol/specifications/limits.md).
 
@@ -1941,7 +1954,7 @@ The options, each optional:
 | `trustedTimestampRoots` | the PEM certificates whose timestamps the reader trusts                                                                                                                                                                                                                                                        |
 | `anchors`               | signing-key fingerprints the reader kept, which anchor a key chain offline                                                                                                                                                                                                                                     |
 | `operators`             | operator fingerprints the reader kept, by domain, so an operator's answer can confirm a lost key's rotation                                                                                                                                                                                                    |
-| `online`                | checks each signing key now as its identity's, by its key chain (`resolveKeyChain`, `retiredKeyGraceSeconds`), or, with no chain, by its key at the signature's selector. Since 1.2, with `keyResolver`, that key is asked of it (`verify`): `createDefaultKeyResolver({ from })` finds it as a server does, so a key not in DNS is confirmed through its host. Without it, in DNS only. `keysConfirmedOnline` reports the result |
+| `online`                | checks each signing key now as its identity's, by its key chain (`resolveKeyChain`), or, with no chain, by its key at the signature's selector. Since 1.2, with `keyResolver`, that key is asked of it (`verify`): `createDefaultKeyResolver({ from })` finds it as a server does, so a key not in DNS is confirmed through its host. Without it, in DNS only. `keysConfirmedOnline` reports the result |
 
 See [In an evidence bundle](../protocol/specifications/key-rotation.md#in-an-evidence-bundle).
 
@@ -2011,6 +2024,29 @@ if (saved) await trustStore.update(trustId, { permissions: saved.requester });
 
 ---
 
+### detailsOwed
+
+```ts
+detailsOwed(
+  permissions: readonly { name: string }[],
+  entityType: BTPEntityType,
+  given?: readonly string[]
+): { asked: string; owed: string }[]
+```
+
+**Description:**
+Since 1.2. The details a trust request asks for and does not give back: for each `detail:` name in `permissions`, `asked` is the name, and `owed` is the detail of its own that would give it back. Between a person and an organisation, it counts `detail:dob` and `detail:registrationNumber` as each other's return, so a person asking for `detail:registrationNumber` owes its `detail:dob`. That is only how the helper counts, for a platform that wants that rule, not a protocol rule. `entityType` is the requester's, and `given` defaults to none. Empty when the request gives back everything it asks. It enforces nothing: BTPS refuses no request for what it gives back, and a platform with a rule of its own applies it ([Holding requests to your own rule](../features/trustPermissions.md#holding-requests-to-your-own-rule)).
+
+**Example:**
+
+```js
+import { detailsOwed } from '@btps/sdk/trust';
+const [owed] = detailsOwed(artifact.permissions, artifact.entityType, artifact.given);
+if (owed) console.log(`asks for ${owed.asked} without giving ${owed.owed}`);
+```
+
+---
+
 ### canRetryTrust
 
 ```ts
@@ -2071,7 +2107,10 @@ signKeyRotation(
     to: { selector: string };
     at: string;
     prev: string | null;
-  } & ({ expiry?: 'planned' } | { expiry: 'immediate'; compromisedSince: string; reason: 'compromised' | 'lost' }),
+  } & (
+    | { expiry?: 'planned'; oldKeyValidSeconds?: number }
+    | { expiry: 'immediate'; compromisedSince: string; reason: 'compromised' | 'lost' }
+  ),
   keys: { from?: BTPKeyHolder; to: BTPKeyHolder },
 ): Promise<BTPKeyChainRecord>
 signKeyExpiry(expiry: Omit<BTPKeyExpiry, 'type'>, current: BTPKeyHolder): Promise<BTPKeyChainRecord>
@@ -2088,20 +2127,22 @@ keyChainProblem(
 ): string | undefined
 keyChainProblemOf(checked: BTPCheckedKeyChain, options: { fromOperator: boolean; dns: BTPKeyChainDns; now?: number; maxSkewSeconds?: number }): string | undefined
 keyAt(facts: BTPKeyChainFacts, ref: { selector?: string; fingerprint?: string }): BTPKeyChainKey | undefined
-keyChainSignerProblem(key: BTPKeyChainKey, options: { now?: number; retiredKeyGraceSeconds: number }): BTPError | undefined
+keyChainSignerProblem(key: BTPKeyChainKey, options?: { now?: number; anyAge?: boolean }): BTPError | undefined
 ```
 
 **Description:**
 Since 1.2. An identity's keys form a signed chain its host serves; see [Key rotation](../features/keyRotation.md).
 
-- `signKeyRotation`: the record of key `from` handing over to `to`. Both keys sign. A rotation with immediate expiry (the old key compromised or lost) may go without `from`'s signature; then `from.publicKey` names the lost key, and the record counts only where an anchor confirms its authority. `prev` is the previous record's `keyChainRecordHash`, `null` for the first.
+- `signKeyRotation`: the record of key `from` handing over to `to`. Both keys sign. A rotation with immediate expiry (the old key compromised or lost) may go without `from`'s signature; then `from.publicKey` names the lost key, and the record counts only where an anchor confirms its authority. `prev` is the previous record's `keyChainRecordHash`, `null` for the first. A planned rotation may give `oldKeyValidSeconds`: how long after `at` the old key still signs, a whole number from 0 to 604800 (7 days), signed into the record. Without it, receivers give the old key a day. Any other value throws `BTP_ERROR_VALIDATION`, and an immediate rotation takes none.
 - `signKeyExpiry`: a key the identity already rotated away from turns out to have been compromised. The current key signs it; nothing rotates.
 - `keyChainRecordHash`: what the next record names as `prev`: the lowercase hex SHA-256 of this record's signed object.
 - `checkKeyChain`: checks a chain once (its shape, every signature, the chain rules) along every path. Keep the result to get facts for any anchor with `keyChainFactsOf` or `keyChainProblemOf`, without checking a signature again.
 - `verifyKeyChain`: the facts about a chain, refusing nothing. `anchors` are fingerprints the reader kept; `online` says the chain came in the operator's signed answer and what DNS says (`BTPKeyChainDns`).
 - `keyChainProblem`: why a verifier online refuses a chain, or `undefined`: a chain that forks, or does not end at a key DNS publishes for an identity that publishes one, is refused.
 - `keyAt`: a key of a verified chain and its window, by fingerprint when given, else by selector.
-- `keyChainSignerProblem`: why a live artifact signed by this key is refused now: `BTP_ERROR_KEY_REVOKED` for an expired key, `BTP_ERROR_KEY_RETIRED` for one rotated away as planned more than `retiredKeyGraceSeconds` ago. A server runs this on every arrival.
+- `keyChainSignerProblem`: why a live artifact signed by this key is refused now: `BTP_ERROR_KEY_REVOKED` for an expired key, `BTP_ERROR_KEY_RETIRED` for one rotated away as planned longer ago than its grace: its `graceSeconds` (the rotation's `oldKeyValidSeconds`), else `DEFAULT_RETIRED_KEY_GRACE_SECONDS`. The grace is the key owner's; the caller gives none. `anyAge` lets a key rotated away as planned hold whatever its age, for what others already took (a forwarded cosignature); an expired key is still refused. A server runs this on every arrival.
+
+How long others may keep the chains of your own identities is a server option, `keyChainCacheSeconds` (default 300, at most 3600), which the server gives as `maxCacheSeconds` on each lookup answer that carries a chain ([BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)).
 
 ---
 
@@ -2754,7 +2795,7 @@ const BTP_ERROR_KEY_RETIRED: BTPError;
 ```
 
 **Description:**
-Since 1.2. An artifact signed by a key its identity rotated away from as planned, longer ago than the receiver's `retiredKeyGraceSeconds`. A stale key: sign again with the current one. See [Key Rotation](../protocol/specifications/key-rotation.md).
+Since 1.2. An artifact signed by a key its identity rotated away from as planned, longer ago than its owner's grace (the rotation's `oldKeyValidSeconds`, or 1 day). A stale key: sign again with the current one. See [Key Rotation](../protocol/specifications/key-rotation.md).
 
 **Properties:**
 
@@ -2788,7 +2829,7 @@ const BTP_ERROR_ARTIFACT_TIME_WINDOW: BTPError;
 ```
 
 **Description:**
-Error constant for a signed artifact whose `issuedAt` is outside the receiving server's time window (`maxArtifactAgeSeconds`, see [BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)). The server sends it with its window appended to the message and keeps the connection open. A genuine sender signs the artifact again, with a new `issuedAt`.
+Error constant for a signed artifact whose `issuedAt` is outside the receiving server's time window (300 seconds, or the deprecated `maxArtifactAgeSeconds` where a server still sets it, see [BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)). The server sends it with its window appended to the message and keeps the connection open. A genuine sender signs the artifact again, with a new `issuedAt`.
 
 **Properties:**
 
@@ -2809,7 +2850,7 @@ Error constant for an artifact larger than the receiving server's limit (`maxArt
 **Properties:**
 
 - `code`: `'BTP_ERROR_ARTIFACT_TOO_LARGE'`
-- `message`: `'Artifact exceeds the size limit of this server'`, sent as for example `'Artifact exceeds the size limit of this server: 5120 KB'`
+- `message`: `'Artifact exceeds the size limit of this server'`, sent as for example `'Artifact exceeds the size limit of this server: 65536 KB'`
 
 ---
 

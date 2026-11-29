@@ -146,9 +146,9 @@ describe('journey: a 1.2 provider and a 1.1 provider talk', () => {
 
   beforeAll(async () => {
     old = await startProvider11('old.test');
-    // The 1.2 provider signs every answer, as its own devices expect, with its one key pair:
-    // its operator's, which signs its identity-lookup answers too.
-    current = await startProvider('new.test', { server: { signAnswers: true } });
+    // The 1.2 provider signs every answer, as every 1.2 server does, with its one key pair: its
+    // operator's, which signs its identity-lookup answers too. The 1.1 sender checks each one.
+    current = await startProvider('new.test');
     alice = await addUser(current, 'alice');
     bob = { identity: 'bob$old.test', keys: newKeys(), selector: 'btps1' };
     publishKey(bob.identity, bob.selector, bob.keys.publicKey);

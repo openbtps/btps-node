@@ -260,8 +260,8 @@ export const BTP_ERROR_KEY_TOO_OLD: BTPError = {
 
 /**
  * Since 1.2: signed by a key its identity rotated away from, planned, longer
- * ago than the receiver's retiredKeyGraceSeconds. A stale key: sign again
- * with the current one.
+ * ago than its owner's grace (the rotation's oldKeyValidSeconds, or 1 day).
+ * A stale key: sign again with the current one.
  */
 export const BTP_ERROR_KEY_RETIRED: BTPError = {
   code: 'BTP_ERROR_KEY_RETIRED',

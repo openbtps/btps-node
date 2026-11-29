@@ -94,7 +94,7 @@ Since 1.2. A trust says what may travel on it: which document types may be sent,
 A name is one of the protocol's own, and nothing else. There are no provider-defined names, so every provider understands every permission. `DOCUMENT_TYPES`, `SEND_PERMISSIONS` and `DETAIL_PERMISSIONS` in `@btps/sdk/trust` list them.
 
 - **Sending:** `send:invoice`, `send:receipt`, `send:payslip`, `send:letter`, `send:agreement`. `send:letter` does not cover an agreement: a person can take a bank's notices without taking its contracts for acceptance, or allow both.
-- **Details:** `detail:legalName`, `detail:profile`, `detail:email`, `detail:phone`, `detail:address`, `detail:taxNo`, `detail:dob` (a person's date of birth), `detail:registrationNumber` (an organisation's).
+- **Details:** `detail:legalName`, `detail:profile`, `detail:email`, `detail:phone`, `detail:address`, `detail:taxNo`, `detail:dob` (a date of birth), `detail:registrationNumber` (a registration number).
 
 ### On the envelope
 
@@ -132,9 +132,7 @@ From the envelope alone:
 - a name that is not the protocol's, or a name twice in one list, required or not;
 - a `1.2.0` `TRUST_REQ` without `permissions`: a request for everything is a `1.1.0` one;
 - `permissions` without a `send:` name;
-- `permissions` or `granted` without `entityType`;
-- **a request that does not give what it asks for:** every detail asked for is in `given`. `detail:dob` and `detail:registrationNumber` swap between kinds: a person gives its date of birth and an organisation its registration number, never the other, so asking for either is met by giving your own. The sender's `entityType` decides which. An organisation's request is always held to it. A person's is held to it unless the receiver is an organisation: a person asking a business gives nothing in return. The receiver's kind is known only to its own server, from its platform (`entityTypeOf`); without that, the receiver is held to be a person;
-- a person giving or granting `detail:registrationNumber`, or an organisation giving or granting `detail:dob`.
+- `permissions` or `granted` without `entityType`.
 
 And where the document is readable (not encrypted):
 
@@ -143,6 +141,8 @@ And where the document is readable (not encrypted):
 - an answer that is not `accepted` but carries `granted`.
 
 An address's kind is published nowhere but the envelope, and a receiving platform's own knowledge of its addresses.
+
+A server checks nothing about which details a party asks for, gives or grants, only their names and their values' shapes. Either kind may give or grant any detail: a person `detail:registrationNumber`, an organisation `detail:dob`. A server refuses no request for what it gives back for what it asks. A request may ask for details it does not give in `given`: nothing is shared until the receiver grants it, so whether it must give them back is the receiver's decision, its platform's or its user's. `detailsOwed` in `@btps/sdk/trust` lists what a request does not give back. It counts `detail:dob` and `detail:registrationNumber` as each other's return between a person and an organisation, for a platform that wants that rule; it is not a protocol rule ([Holding requests to your own rule](../../features/trustPermissions.md#holding-requests-to-your-own-rule)).
 
 Every one of these refusals reaches the sender as itself, `BTP_ERROR_VALIDATION` with the broken rule; so do a grant's (`BTP_ERROR_PERMISSION_REQUIRED`, `BTP_ERROR_PERMISSION`), a send whose type is not granted (`BTP_ERROR_PERMISSION`) or is not its document's (`BTP_ERROR_DOCUMENT_TYPE_MISMATCH`) and a detail not held (`BTP_ERROR_DETAILS_NOT_HELD`). Only a trust's state stays hidden: those all read `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
@@ -545,7 +545,7 @@ Every amount is a whole number in the **minor units** of its currency, as define
 So `{ "amount": 4997, "currency": "AUD" }` can only mean AUD 49.97. Whole numbers are used because decimal numbers are stored inexactly by computers (`0.1 + 0.2` is `0.30000000000000004`), which makes totals drift by a cent and lets two implementations disagree about an amount they both signed. This is how banks and payment systems carry money.
 
 - **totalAmount** is minor units.
-- **lineItems** cells are text or whole numbers. A money cell (unit price, tax, line total) is minor units in the invoice's currency. A value that needs more decimals than the currency has, such as a quantity or a unit rate of `0.2843`, is written as text.
+- **lineItems** cells are text or whole numbers. Since 1.2, in a `1.2.0` invoice or receipt, a column name and a text cell are at most 1,000 characters ([Line items](./limits.md#line-items)). A money cell (unit price, tax, line total) is minor units in the invoice's currency. A value that needs more decimals than the currency has, such as a quantity or a unit rate of `0.2843`, is written as text.
 - **BTPS never converts amounts.** It carries the whole number and the currency code. Showing `4997` as `49.97` is the platform's job, using ISO 4217's minor unit digits for the currency. `Intl.NumberFormat`'s display digits are not ISO 4217's and differ for some currencies (for example IDR and HUF), so they must not be used to convert.
 
 **Attachments:**
@@ -582,9 +582,13 @@ attachment.sha256 = createHash('sha256').update(bytes).digest('hex');
 
 `size` and `sha256` let a receiving platform that stores the file apart from the document (for example in object storage) confirm later that it is still exactly the file that arrived, recognise the same file sent twice, and show the file's size before it is downloaded. They are not what protects the file in transit: the artifact's signature already covers the whole document, attachments included. The protocol does not check them; a platform may.
 
+**How many:**
+
+A `1.1.0` invoice, receipt, payslip or letter carries at most 10 attachments, as in 1.1. Since 1.2, in a `1.2.0` document of every type, every receiver takes 20 attachments, and may take more, up to 1,000. A sender that sends 20 or fewer is never refused for its count; one that sends more is refused by a receiver that takes only 20. See [Attachments](./limits.md#attachments).
+
 **Size:**
 
-Each receiving server sets the largest artifact it can accept: 5 MB unless it chooses otherwise (see [Server Requirements](./overview.md#server-requirements)). Attachments travel inside the artifact as base64, which is a third larger than the file itself, so a 5 MB artifact carries about 3.7 MB of files. When the files do not fit, send them in further documents that reference the first one (`follows`, see References) rather than in one large artifact.
+Each receiving server sets the largest artifact it can accept (see [Server Requirements](./overview.md#server-requirements)). Since 1.2, every server takes at least 64 MB, so an artifact within it is never refused for its size; a 1.1 server takes 5 MB unless it chooses otherwise. Attachments travel inside the document as base64, which is a third larger than the file itself, and an encrypted document is base64 again, so a 64 MB artifact carries about 30 MB of files once encrypted ([Artifact size](./limits.md#artifact-size)). When the files do not fit, send them in further documents that reference the first one (`follows`, see References) rather than in one large artifact.
 
 **References:**
 
@@ -742,7 +746,7 @@ Anything else: a notice, a statement, a plan change. It has a title and one body
 - **body.format** is `text` or `markdown`, one per letter, never mixed.
 - **`text`** is shown exactly as written.
 - **`markdown`** is CommonMark with raw HTML off. A receiver renders it without inline images and follows only `https` links. There is no HTML body: an HTML body would need sanitising by every receiver, and a mistake in that is a vulnerability.
-- **Optional:** `issuer`, `attachments` (up to 10), `references` (up to 20), `metadata`; since 1.2, `recipient`, `signatory` and `boundView` (its [BoundView](./boundview/overview.md)).
+- **Optional:** `issuer`, `attachments` (up to 10 under `1.1.0`; under `1.2.0`, the 20 every receiver takes, or more where it takes more: see [Attachments](./limits.md#attachments)), `references` (up to 20), `metadata`; since 1.2, `recipient`, `signatory` and `boundView` (its [BoundView](./boundview/overview.md)).
 - **signatory** (since 1.2, a letter and an agreement): the sender's sign-off, `{ "name": "Jo Bloggs", "title": "Director", "visualSignature": { "type": "drawn", "strokes": [[40, 200, 180, 90]] } }`. `name` is required, `title` and `visualSignature` optional; the name and title are plain text of at most 100 characters, and `visualSignature` is typed or drawn exactly as an agreement signer's is. It is the sender's own, signed with the letter.
 - A letter never carries `acceptance`.
 
@@ -797,7 +801,7 @@ Its `contentSha256`, as `agreementContentSha256` gives it, is `85aa77265b21d3073
 
 - **`acceptance.signers`**: who accepts it, 1 to 20 BTPS addresses, each once, letters compared without case. The originator may be one of them, for example a bank that countersigns. It is signed content, so the list cannot change after sending.
 - **`acceptance.signingOrder`**: `sequential`, where the signers answer in list order, or `any`.
-- **`acceptance.terms`**: the SHA-256 of each attachment that is a term of the agreement, each once, and each the `sha256` of one of its attachments. It may be empty: an acceptance always covers the whole signed content, and `terms` only names which attached documents are the contract.
+- **`acceptance.terms`**: the SHA-256 of each attachment that is a term of the agreement, each once, and each the `sha256` of one of its attachments. It may be empty: an acceptance always covers the whole signed content, and `terms` only names which attached documents are the contract. Since the terms are attachments, they are held to the same number ([Attachments](./limits.md#attachments)).
 - **`acceptance.by`** (optional): the deadline. A signer's answer is signed no later than it.
 - **`salt`** (since 1.2, required): 32 random bytes, base64: it must decode to exactly 32 bytes. It is part of the content, so of `contentSha256`, which every [cosignature](#cosignatures) carries readable on its envelope. Without it, anyone who holds a standard agreement's text could hash it and confirm a guess at what was signed. Like the rest of the content, it travels encrypted.
 - **One source of truth:** an agreement always carries `acceptance`, and a letter never does, so the type and the block can never disagree. There is no `kind` field.
@@ -1195,8 +1199,8 @@ Alice's statement, opened, as the golden vectors' `cosigned` case `accepted` hol
 Every BTPS server checks an arriving artifact's cosignatures in its signature step, right after the artifact's own signature, without decrypting anything (`cosignaturesProblem`). It is part of the protocol and cannot be turned off. An artifact that fails is refused with `BTP_ERROR_SIG_VERIFICATION` (401), the broken rule in its reason:
 
 - **Each cosignature's signature:** by the signer's key at its `selector`, found through the server's key resolver and key chains; or a device's, under the rules below. Which key rules apply depends on when the cosignature was made:
-  - **Made now**, its `artifactId` the carrying artifact's `id` (a signer's answer): the live rules, as for the artifact's own signer. A key rotated away is taken only within the receiver's `retiredKeyGraceSeconds`, and an expired key is refused.
-  - **Forwarded**, its `artifactId` another artifact's, which first delivered it: its key is taken by its history. A key rotated away as planned since it signed still holds, whatever the receiver's grace, and a compromised key (one with `compromisedSince`) is always refused. This is how an [evidence bundle](#the-evidence-bundle) takes a rotated key too, so a forward reaches every signer however long after the first answer it is sent. A device's delegator and attestor keys are taken the same way.
+  - **Made now**, its `artifactId` the carrying artifact's `id` (a signer's answer): the live rules, as for the artifact's own signer. A key rotated away as planned is taken only within the grace its rotation gives (`oldKeyValidSeconds`, a day by default), and an expired key is refused.
+  - **Forwarded**, its `artifactId` another artifact's, which first delivered it: its key is taken by its history. A key rotated away as planned since it signed still holds, whatever its grace, and a compromised key (one with `compromisedSince`) is always refused. This is how an [evidence bundle](#the-evidence-bundle) takes a rotated key too, so a forward reaches every signer however long after the first answer it is sent. A device's delegator and attestor keys are taken the same way.
 - **One document, one each, in order:** all name one document; a signer cosigns once; and one that names `previous` follows the one before it in the list.
 - **Who carries what:** an artifact from anyone but the document's originator carries only its own signer's cosignature, whose `artifactId` is that artifact's `id`. The originator may carry any, its own among them.
 - **A device's:** its delegation is its delegator's, a self-delegation (signed by the signer itself) carries an attestation, any attestation is its attestor's, the delegated artifact came from the signer and is signed by the device, and so is the cosignature. The delegated artifact's `id` is the cosignature's `artifactId`: that stops a stolen device key from pairing a fresh statement with an older delegated artifact.
@@ -1256,7 +1260,7 @@ The shape, shortened; a whole bundle is on [Evidence bundles](../../features/evi
 
 - A provider MUST never reuse a selector for a different key of the same identity.
 - A provider MUST publish a [key rotation record](./key-rotation.md) for every new key of an identity, and keep the identity's chain at its host for at least as long as it keeps documents signed with its keys.
-- A provider MAY retire an old key's DNS record after a planned rotation's grace (`retiredKeyGraceSeconds`), and MUST remove an expired key's record at once.
+- A provider MAY retire an old key's DNS record after a planned rotation's grace (its `oldKeyValidSeconds`, a day when absent), and MUST remove an expired key's record at once.
 
 The SDK checks a chain wherever it meets one, but cannot see that a provider published one for every new key: that rule is the provider's (see [Key Rotation](./key-rotation.md)).
 

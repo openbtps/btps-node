@@ -57,6 +57,7 @@ A real record, made by `signKeyRotation` with two test keys: each fingerprint is
 | `from`, `to`           | the old key and the new one: its selector, its fingerprint, and the key itself, the DER SPKI in base64 (as a DNS key record's `p=`). **A verifier computes the fingerprint**, the SHA-256 of the DER SPKI in base64, and refuses a record that states another |
 | `at`                   | when `to` starts signing; the holder's claim                                                                                                                                                                                                                  |
 | `expiry`               | `planned`, or `immediate`, for a key compromised or lost, with `compromisedSince` and `reason` (`compromised` or `lost`)                                                                                                                                      |
+| `oldKeyValidSeconds`   | optional, on a `planned` rotation only: how long after `at` the old key still signs a live artifact. Whole seconds, 0 to 604800 (7 days); 86400 (a day) when absent. Signed with the record. Refused on `immediate`: a compromised or lost key gets no grace  |
 | `prev`                 | the SHA-256 of the previous record's signed object (`rotation` or `expiry`) in its RFC 8785 form, lowercase hex; `null` on the first record only. Signatures and timestamps are outside it                                                                    |
 | `signatures`           | `from`'s and `to`'s, each over the RFC 8785 form of `rotation`, RSASSA-PKCS1-v1_5 with SHA-256, as every BTPS signature                                                                                                                                       |
 | `timestamp` (optional) | an RFC 3161 token over the same bytes, DER in base64, so `at` can be proven                                                                                                                                                                                   |
@@ -115,6 +116,7 @@ From a valid chain, each key has:
 - `validFrom`: the `at` of the record that introduced it; none for the chain's first key;
 - `validUntil`: the `at` of the rotation away from it; none for the current key;
 - `rotatedAway`: `planned` or `immediate`;
+- `graceSeconds`: for a key rotated away as planned, its rotation's `oldKeyValidSeconds`, when the rotation gives one (86400 applies when absent);
 - `compromisedSince`, `reason` and `expiredAt` (when the expiry was declared), if expired.
 
 A signature is in its key's window when the time it claims is in `[validFrom, validUntil)` and before any `compromisedSince`.
@@ -169,12 +171,12 @@ A 1.2 server checks every arriving artifact's signing key against its identity's
 | empty: the identity never rotated                                                  | checks the key as it [finds it](#finding-a-signature-key): in DNS, else from the identity's host                          |
 | an answer that fails its checks, or a chain `keyChainProblem` refuses              | refuses: `BTP_ERROR_RESOLVE_PUBKEY`                                                                                      |
 | a chain, and the artifact's selector names its current key                         | takes it                                                                                                                 |
-| ... a key rotated away as planned, within `retiredKeyGraceSeconds` of its rotation | takes it                                                                                                                 |
+| ... a key rotated away as planned, within its grace of its rotation                | takes it                                                                                                                 |
 | ... a key rotated away as planned, past the grace                                  | refuses: `BTP_ERROR_KEY_RETIRED` (401)                                                                                   |
 | ... an expired key (rotated with immediate expiry, or named by an expiry record)   | refuses at once, whatever the artifact's own time says: `BTP_ERROR_KEY_REVOKED` (401)                                    |
 | ... no key of the chain                                                            | refuses: `BTP_ERROR_RESOLVE_PUBKEY`. A key the chain names, published under a later selector (the same key), is that key |
 
-A key still in DNS never overrides the chain: a retired or expired key is refused whatever DNS has.
+A key's grace is its rotation's `oldKeyValidSeconds`, or 86400 (a day) when the rotation gives none. A key still in DNS never overrides the chain: a retired or expired key is refused whatever DNS has.
 
 ### Finding a signature key
 
@@ -214,17 +216,26 @@ Two rules bound it:
 
 In the SDK, a `BtpsServer` given no `keyResolver` finds keys this way, asking hosts as its `serverIdentity` (`createDefaultKeyResolver({ from })`). A server given its own `keyResolver` finds signature keys through it alone: see [BtpsKeyResolver](../../sdk/typesAndInterfaces.md#btpskeyresolver).
 
-**A forwarded cosignature is checked by its key's history** (since 1.2). The same checks apply to each [cosignature](./transporter-artifact.md#cosignatures) an artifact carries, with one difference. A cosignature that an earlier artifact first delivered (its `artifactId` is not the carrying artifact's `id`) was signed when that artifact was sent, and is now only being forwarded. Its key, and a device's delegator's and attestor's, are taken by their history, as an [evidence bundle](#in-an-evidence-bundle) takes them: a key rotated away as planned since then still holds, whatever `retiredKeyGraceSeconds` is, and an expired key, one with `compromisedSince`, is still refused. A cosignature whose key is refused makes the server refuse the artifact with `BTP_ERROR_SIG_VERIFICATION`. A cosignature made now, delivered by the artifact that carries it, is held to the table above, the grace included. So an originator can forward the signers' cosignatures long after they answered, even when a signer has rotated its key since.
+**A forwarded cosignature is checked by its key's history** (since 1.2). The same checks apply to each [cosignature](./transporter-artifact.md#cosignatures) an artifact carries, with one difference. A cosignature that an earlier artifact first delivered (its `artifactId` is not the carrying artifact's `id`) was signed when that artifact was sent, and is now only being forwarded. Its key, and a device's delegator's and attestor's, are taken by their history, as an [evidence bundle](#in-an-evidence-bundle) takes them: a key rotated away as planned since then still holds, whatever its grace, and an expired key, one with `compromisedSince`, is still refused. A cosignature whose key is refused makes the server refuse the artifact with `BTP_ERROR_SIG_VERIFICATION`. A cosignature made now, delivered by the artifact that carries it, is held to the table above, the grace included. So an originator can forward the signers' cosignatures long after they answered, even when a signer has rotated its key since.
 
-**What DNS says.** Online, the chain must end at a key DNS publishes for the identity, at the chain's last selector or the domain's `s=`. The identity is host-only only when DNS has a record at neither; a DNS lookup that fails is refused, never taken for host-only. A record in the chain dated more than the server's `maxArtifactAgeSeconds` in the future is refused.
+**What DNS says.** Online, the chain must end at a key DNS publishes for the identity, at the chain's last selector or the domain's `s=`. The identity is host-only only when DNS has a record at neither; a DNS lookup that fails is refused, never taken for host-only. A record in the chain dated more than the `issuedAt` window (300 seconds; a server may still set its own, as in 1.1, with the deprecated `maxArtifactAgeSeconds`) in the future is refused.
 
-**How soon a revocation counts.** A server keeps a chain for at most `keyChainMaxCacheSeconds` (default 300). A key revoked by its owner is refused live within that time, plus the DNS time-to-live of the records the lookup itself needs (`_btps.host` and the operator's key) if those change in the same incident. A `keyResolver` that gives chains itself (`resolveKeyChain`) keeps its own cache, and must keep a chain no longer.
+**How soon a revocation counts.** A server keeps a chain for at most the `maxCacheSeconds` its answer gives: 300 when the answer gives none, never more than 3600, and not at all when it is 0. A key revoked by its owner is refused live within that time, plus the DNS time-to-live of the records the lookup itself needs (`_btps.host` and the operator's key) if those change in the same incident. So the worst case is the owner's host's `keyChainCacheSeconds`: an hour at most. A "no chain to be had" answer is kept for 300 seconds. A `keyResolver` that gives chains itself (`resolveKeyChain`) keeps its own cache, and must keep a chain no longer; it may keep it less.
 
 **A known limit: the host cannot be reached.** A chain lookup waits the client's connect timeout (5 seconds) and then 5 seconds for the answer, since the arrival waits for it; a host that takes longer is not reached. Then the server checks the key by DNS alone, as 1.1 does. An attacker who can stop a server reaching the sender's host gets that, and it is safe only because **a provider removes an expired key's DNS record at once**: a rule, not a choice. With the record gone, the key is refused (`BTP_ERROR_RESOLVE_PUBKEY`) within its DNS time-to-live and any key cache. A provider that also talks to 1.1 peers keeps a retired key's record for the grace after a planned rotation, so a 1.1 verifier, which reads DNS only, takes artifacts already in flight.
 
 **A known limit: a client checking its provider's answer.** A client or device checks a signed answer (`requireSignedBy`, an identity lookup's answer) by DNS alone, and a result it opens by the key DNS or, when DNS has no record for it, the sender's host gives, not by a key chain. An answer signed by an expired operator key is refused once that key's DNS record is removed, within its DNS time-to-live; the same rule, removing an expired key's record at once, covers it.
 
-**Server options:** `retiredKeyGraceSeconds` (default 86,400, a day) and `keyChainMaxCacheSeconds` (default 300). See [Limits](./limits.md).
+### Who decides the times
+
+Both times belong to the key's owner, never to the receiver, so the same artifact is taken, or refused, the same way everywhere:
+
+| Time                                       | Set by                                                                                                             | Default        | Range       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | -------------- | ----------- |
+| The grace of a key rotated away as planned | `oldKeyValidSeconds` in the signed rotation record                                                                 | 86,400 (a day) | 0 to 604800 |
+| How long a receiver may keep the chain     | `maxCacheSeconds` in the host's signed lookup answer, from the owner's host's server option `keyChainCacheSeconds` | 300            | 0 to 3600   |
+
+A receiving server has no option for either. Without a chain (an identity whose key is only in DNS), nothing changes: the 1.1 DNS model holds, and the owner controls it through its DNS records and their time-to-live. See [Limits](./limits.md).
 
 ## Lookups, checked
 
@@ -233,6 +244,8 @@ Since 1.2, a client sends a `1.2.0` lookup, and asks a 1.1 host again as `1.1.0`
 - its `reqId` is the lookup's `id`;
 - its `issuedAt` is within 300 seconds of the client's clock;
 - it names the identity asked about (`identity`), and carries `keyChain` when it was asked for.
+
+A 1.2 host puts `maxCacheSeconds` beside `keyChain`, a whole number from 0 to 3600: how long the asker may keep the chain, its owner's host's say. An answer without it is kept for 300 seconds ([How soon a revocation counts](#checking-keys-on-arrival)).
 
 An old answer replayed, an answer to another lookup, and one about another identity are refused. The answer to a `1.1.0` lookup carries none of these, as in 1.1.
 
@@ -276,7 +289,7 @@ Offline, `anchors` (signing-key fingerprints the reader kept) anchor a chain, an
 
 Verifying never needs a private key; opening a document does, and one key both signs and is encrypted to. A signed artifact is never changed: its signature covers `encryption.encryptedKey`. So before a provider deletes an old private key:
 
-1. it waits until nothing more is encrypted to the old key: the DNS time-to-live of its record, caches, `maxArtifactAgeSeconds` and retries;
+1. it waits until nothing more is encrypted to the old key: the DNS time-to-live of its record, caches, the 300-second `issuedAt` window and retries;
 2. for each stored artifact wrapped to the old key, it keeps a **side-car** beside it, outside its signature: `wrapContentKeyFor(artifact, oldKey, newPublicKey)` gives `{ encryptedKey, recipientFingerprint }`, the content key wrapped to the new key, once it has checked that the content key opens the document;
 3. it deletes the old private key only once every side-car opens its artifact with the new key: `contentKeyOpens(artifact, sidecar, newKey)`.
 

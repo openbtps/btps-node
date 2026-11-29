@@ -320,6 +320,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore,
   identityStore: new MongoIdentityStore({
@@ -377,6 +378,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: readFileSync('./keys/public.pem', 'utf8'),
     privateKey: readFileSync('./keys/private.pem', 'utf8'),
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore: new JsonTrustStore({
     connection: './data/trust.json',

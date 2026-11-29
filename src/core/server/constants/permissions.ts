@@ -44,9 +44,10 @@ export const PERMISSION_ENVELOPE_FIELDS = {
 } as const;
 
 /**
- * The one detail each kind gives that the other never does: a person its date
- * of birth, an organisation its registration number. Asking for either is met
- * by giving your own.
+ * What `detailsOwed` counts as each kind's return for the other's: a person's
+ * date of birth, an organisation's registration number. Only how that helper
+ * counts, for a platform that wants such a rule; BTPS holds no one to it, and
+ * either kind may give or grant either.
  */
 export const IDENTITY_DETAIL = {
   person: 'detail:dob',

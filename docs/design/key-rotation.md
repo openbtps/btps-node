@@ -105,11 +105,11 @@ There is no separate revocation feature. "Revoking" a key is rotating with immed
 
 ### Grace for planned rotation
 
-A planned rotation gives the old key **`retiredKeyGraceSeconds`** (new server option, default 86 400: one day), counted from `at`. In that time an artifact signed by the old key is still taken. That matches today's advice to keep the old DNS record until artifacts signed with it can no longer arrive:
+A planned rotation gives the old key a grace, counted from `at`: its rotation's **`oldKeyValidSeconds`** (0 to 604 800, seven days), or 86 400 (one day) when the rotation gives none. (Amended 2026-11-29: the design first made the grace a receiving server's option. A receiver never decides it for someone else's key: the key's owner signs it into the rotation record, so every receiver applies the same grace.) In that time an artifact signed by the old key is still taken. That matches today's advice to keep the old DNS record until artifacts signed with it can no longer arrive:
 
 - DNS TTL and resolver caches;
 - `keyResolver` and chain caches;
-- `maxArtifactAgeSeconds` (300 s);
+- `maxArtifactAgeSeconds` (300 s). (Amended 2026-11-29: the option is deprecated since 1.2. A sender's clock has to be within the same window at every server, so every server will take 300 s; elsewhere in this design, `maxArtifactAgeSeconds` means that window);
 - the sender's retries.
 
 **Immediate expiry has no grace.**
@@ -152,7 +152,7 @@ A chain proves which key followed which. What ties it to the identity comes from
   - its document's `identity` to be the identity asked for;
   - every record's `identity` to be that identity too.
     These checks apply to every 1.2.0 lookup answer, not only to chains.
-- **Cached, with a maximum.** A verifier may cache a chain, and an identity's "no chain" answer, for at most **`keyChainMaxCacheSeconds`** (new option, default 300). `keyResolver` gains an optional `resolveKeyChain(identity)`, and a custom resolver must honour the same maximum.
+- **Cached, with a maximum.** A verifier may cache a chain for at most the **`maxCacheSeconds`** its lookup answer gives: the owner's host's server option `keyChainCacheSeconds` (default 300, at most 3 600). An answer without it is kept 300 seconds, as is an identity's "no chain" answer. `keyResolver` gains an optional `resolveKeyChain(identity)`, and a custom resolver must honour the same maximum. (Amended 2026-11-29: the design first made this a receiving server's option. How long a chain may be kept is its owner's to say, not the receiver's.)
 - **The provider stores the chain**, in a new optional `getKeyChain(identity)` on its identity store, which the server reads to answer. The server never writes it.
 - **When the provider is gone,** there is nothing to ask, online or in DNS. That is why the evidence bundle carries the chain it needs, and why a receiver may keep a sender's chain beside a document it may need to prove later.
 - **Protocol vs platform:**
@@ -171,19 +171,19 @@ From a verified chain, each key gets:
 
 ## Server behaviour (1.2.0)
 
-**A 1.2 verifier consults the sender's chain for every arrival** whose sender's host speaks 1.2. It uses a chain view no older than `keyChainMaxCacheSeconds`, so a DNS record that still exists never hides a rotation or an expiry. An identity whose host answers "no chain" has never rotated, and its key is checked against DNS as today.
+**A 1.2 verifier consults the sender's chain for every arrival** whose sender's host speaks 1.2. It uses a chain view no older than the answer's `maxCacheSeconds`, so a DNS record that still exists never hides a rotation or an expiry. An identity whose host answers "no chain" has never rotated, and its key is checked against DNS as today.
 
 | The artifact's key is                                             | The server                                                               |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | the chain's current key (or the identity has no chain)            | verifies against DNS or the operator's answer, as today                  |
-| rotated away **planned**, within `retiredKeyGraceSeconds` of `at` | verifies with the key from the chain                                     |
+| rotated away **planned**, within its grace of `at`                | verifies with the key from the chain                                     |
 | rotated away **planned**, after the grace period                  | refuses: `BTP_ERROR_KEY_RETIRED` (401, new)                              |
 | expired **immediately** (a rotation or an expiry record names it) | refuses: `BTP_ERROR_KEY_REVOKED` (401, new), **whatever its `issuedAt`** |
 | not in the chain, or the chain fails a check                      | refuses: `BTP_ERROR_RESOLVE_PUBKEY`, as today                            |
 
 - **If the sender's host cannot be reached,** the artifact is verified by DNS only, as 1.1 does. Then a revoked key is refused only once its DNS record is gone, so **a provider that expires a key removes its DNS record at once**: a spec rule, and the Key rotation guide says it. A 1.1 host, which is never asked, is handled the same way, so 1.1 senders see no change.
 - **Worst-case delay before a revoked key is refused live, stated in the spec:**
-  - **with a chain view:** `keyChainMaxCacheSeconds`, plus the DNS TTL of the records the lookup itself needs (`_btps.host` and the operator's key) when those change in the same incident;
+  - **with a chain view:** the owner's `keyChainCacheSeconds` (at most an hour), plus the DNS TTL of the records the lookup itself needs (`_btps.host` and the operator's key) when those change in the same incident;
   - **with DNS only:** the TTL of the removed key record, plus any `keyResolver` key cache.
 - **The same resolution** serves a client checking a signed answer, and a server checking a delegator or an attestor.
 
@@ -272,7 +272,7 @@ A verifier refuses a chain unless all of these hold. Together they make every va
 | The attacker holds                         | Can                                                                                                                                                                 | Cannot, and why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **An old, rotated-away key**               | Sign documents that claim a time inside that key's old window (backdating)                                                                                          | **Get a live artifact taken after the grace period:** the chain is consulted on every arrival, so `KEY_RETIRED` fires by the server's clock, even if the old DNS record still exists. **Pass a backdated signature as independently timed:** a trusted timestamp or a signed arrival shows the real time. **Rotate to its own key:** the old key already has a successor on the served chain, so a second is a fork (rule 2) and voided off the anchored path; and its key is not the identity's DNS key. **Deleting old private keys removes this attacker** |
-| **The current key**                        | Sign live artifacts until the owner rotates with immediate expiry                                                                                                   | **Survive that rotation:** once a verifier's chain view has the record (within `keyChainMaxCacheSeconds`), every artifact the key signs is refused (`KEY_REVOKED`), whatever its `issuedAt`. **Make its own key the identity's:** its rotation is not on the host's chain, so it is a fork, void off the anchored path, and its key is not the DNS key at `to.selector`. Offline, it reaches no fingerprint a reader kept                                                                                                                                     |
+| **The current key**                        | Sign live artifacts until the owner rotates with immediate expiry                                                                                                   | **Survive that rotation:** once a verifier's chain view has the record (within the owner's `keyChainCacheSeconds`), every artifact the key signs is refused (`KEY_REVOKED`), whatever its `issuedAt`. **Make its own key the identity's:** its rotation is not on the host's chain, so it is a fork, void off the anchored path, and its key is not the DNS key at `to.selector`. Offline, it reaches no fingerprint a reader kept                                                                                                                            |
 | **The BTPS host, with the operator's key** | Serve a chain that leaves out a trailing expiry record. Expire keys on its domain (denial of service). Choose the key of a host-only identity, **as it can in 1.1** | **Forge a rotation for an identity whose key it does not hold:** rotation needs `from`'s signature, or, for a lost key with a DNS record, the DNS record at `to.selector`. **Hide a rotation:** the chain must end at the identity's DNS key. **Replay an old answer:** `reqId`, `issuedAt` and `identity` are checked. **Change a kept fingerprint, a bundle's signed records, or its signed arrivals.** **The omission it can make is what `h=` would close**                                                                                               |
 | **The domain's DNS**                       | Everything the identity can do, as in 1.1: publish a key and point `s=` at it                                                                                       | **Rewrite the past:** records are signed by the old keys, and offline readers who kept fingerprints see that the new key does not chain to them. As in 1.1, DNS control is identity control, and it is out of scope                                                                                                                                                                                                                                                                                                                                           |
 | **The identity's own owner**               | Backdate `at` or `compromisedSince` to disown a signature it already delivered                                                                                      | **Hide it:** a signed arrival or a trusted timestamp earlier than the expiry's `at` makes the bundle report `disownedAfterTheFact`, not "out of window". **Rewrite a live decision:** the receiving server's refusal or acceptance was made on its own clock                                                                                                                                                                                                                                                                                                  |
@@ -373,7 +373,7 @@ Nothing about devices changes. The spec says so, so that the Rust port does not 
    - The rotation to `btps2` comes after that fingerprint, so offline it is unanchored, reported as such.
    - It is anchored online, by the operator's answer and the DNS record at `btps2`.
 4. **Immediate expiry.** The provider rotates `btps2 → btps3` with immediate expiry.
-   - A `btps2` artifact is refused with `KEY_REVOKED`, even one backdated inside the server's window, within `keyChainMaxCacheSeconds`.
+   - A `btps2` artifact is refused with `KEY_REVOKED`, even one backdated inside the server's window, within the owner's `keyChainCacheSeconds`.
    - The bundle reports `expiredImmediately`, and `signedInWindowIndependently` for a timestamped statement signed before.
    - A statement whose signed arrival precedes the record is reported `disownedAfterTheFact`.
 5. **Lost key.** A host-only identity loses its key, and the operator authorises the rotation. The rotation is verified online, and reported `authorityUnverified` offline unless the bundle carries the operator's answer.
@@ -392,7 +392,7 @@ Nothing about devices changes. The spec says so, so that the Rust port does not 
   - the chain rules and the void rule;
   - domain-wide selectors;
   - the lookup fields and checks;
-  - `keyChainMaxCacheSeconds`, and the worst-case revocation delay;
+  - `maxCacheSeconds` and `keyChainCacheSeconds`, and the worst-case revocation delay;
   - the server rule;
   - the bundle members and facts.
 
@@ -414,21 +414,21 @@ Nothing about devices changes. The spec says so, so that the Rust port does not 
 
 Each was asked as an open question; each takes the design's recommended answer.
 
-1. **Grace for planned rotation:** one day by default (`retiredKeyGraceSeconds` 86 400).
+1. **Grace for planned rotation:** one day by default (86 400). Amended 2026-11-29: the owner gives it in the rotation record (`oldKeyValidSeconds`, at most seven days), not the receiver.
 2. **Side-cars:** accepted. Requirement 1 holds for decryption once the platform has confirmed side-cars for what it stores.
 3. **`complete` stays chain-blind**, with chain facts beside it, as for timestamps.
 4. **A lost key with no `from` signature:** as written, authorised by the operator for host-only identities and by DNS for the rest.
 5. **`h=` later:** the trailing-expiry gap is accepted for 1.2.
-6. **`keyChainMaxCacheSeconds`:** 300 seconds by default, matching `maxArtifactAgeSeconds`; the worst-case live revocation delay.
+6. **Chain cache time:** 300 seconds by default, matching `maxArtifactAgeSeconds`; the worst-case live revocation delay. Amended 2026-11-29: the owner's host sets it (`keyChainCacheSeconds`, at most an hour) and gives it on each answer (`maxCacheSeconds`), not the receiver.
 
 ## Estimate
 
 Three pull requests into release/1.2, each gated as usual:
 
-| PR  | Contents                                                                                                                                                                                                                                                                                                                    | Days |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | The records, `type` tags and schemas; computed fingerprints; `signKeyRotation`, `signKeyExpiry`, `verifyKeyChain` (chain rules, the void rule, domain-wide selectors) and `keyAt`; the lookup's `keyChain` and `identity`; the identity store's `getKeyChain`; the vectors                                                  | 3    |
-| 2   | Key resolution through the chain on every arrival, with `keyChainMaxCacheSeconds`; `retiredKeyGraceSeconds`, `BTP_ERROR_KEY_RETIRED` and `BTP_ERROR_KEY_REVOKED`; the client's checks of `reqId`, `issuedAt` and `identity` on lookup answers; `wrapContentKeyFor` and side-car opening in `decryptVerify`; the e2e journey | 2–3  |
-| 3   | The bundle's `keyChains`, operator answers and `arrivals`; the `keyChain` facts, including `authorityUnverified` and `disownedAfterTheFact`; the CLI (`--anchor`, `--online`); the spec, the Key rotation guide, the Features guide, What's new and the migration guide                                                     | 2    |
+| PR  | Contents                                                                                                                                                                                                                                                                                                                 | Days |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
+| 1   | The records, `type` tags and schemas; computed fingerprints; `signKeyRotation`, `signKeyExpiry`, `verifyKeyChain` (chain rules, the void rule, domain-wide selectors) and `keyAt`; the lookup's `keyChain` and `identity`; the identity store's `getKeyChain`; the vectors                                               | 3    |
+| 2   | Key resolution through the chain on every arrival, with a chain cache time; the planned rotation's grace, `BTP_ERROR_KEY_RETIRED` and `BTP_ERROR_KEY_REVOKED`; the client's checks of `reqId`, `issuedAt` and `identity` on lookup answers; `wrapContentKeyFor` and side-car opening in `decryptVerify`; the e2e journey | 2–3  |
+| 3   | The bundle's `keyChains`, operator answers and `arrivals`; the `keyChain` facts, including `authorityUnverified` and `disownedAfterTheFact`; the CLI (`--anchor`, `--online`); the spec, the Key rotation guide, the Features guide, What's new and the migration guide                                                  | 2    |
 
 About **seven to eight working days**, then #155 is updated from release/1.2 and gated again before it goes to the founder.

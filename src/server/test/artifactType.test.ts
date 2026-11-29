@@ -30,7 +30,7 @@ const plain = vectors.artifacts.find((c: { name: string }) => c.name === 'plain'
 const serverFor = () => {
   vi.spyOn(tls, 'createServer').mockImplementation(() => net.createServer() as tls.Server);
   return new BtpsServer({
-    serverIdentity: { identity: 'admin$saas.test', publicKey: 'pub', privateKey: 'priv' },
+    serverIdentity: { identity: 'admin$saas.test', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
     trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
     tlsOptions: { key: 'test-key', cert: 'test-cert' },
   });

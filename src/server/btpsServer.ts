@@ -19,7 +19,6 @@ import {
 } from '@core/trust/index.js';
 import tls, { TlsOptions, TLSSocket } from 'tls';
 import { EventEmitter } from 'events';
-import split2 from 'split2';
 
 import { randomUUID } from 'crypto';
 import {
@@ -46,7 +45,10 @@ import {
   BTP_ERROR_PERMISSION_REQUIRED,
   BTP_ERROR_DOCUMENT_TYPE_MISMATCH,
   BTP_ERROR_DETAILS_NOT_HELD,
+  BTP_ERROR_ARTIFACT_TOO_LARGE,
+  BTP_ERROR_TEMPORARILY_UNAVAILABLE,
 } from '@core/error/constant.js';
+import { BtpsLineFramer, lineFramerStream } from '@core/framing/index.js';
 import {
   assertStrictJson,
   getFingerprintFromPem,
@@ -70,14 +72,12 @@ import type {
   BTPAuthReqDoc,
   BTPControlArtifact,
   BTPDelegation,
-  BTPEntityType,
   BTPIdentityLookupRequest,
   BTPIdentityResDoc,
   BTPServerResponse,
   BTPStatus,
   BTPTransporterArtifact,
 } from '@core/server/types.js';
-import { detailsOwed } from '@core/server/schemas/artifacts/transporterSchema.js';
 import {
   boundViewResultOf,
   type BTPBoundViewResult,
@@ -118,17 +118,29 @@ import {
 } from '@core/delegation/verifyTransporterSignature.js';
 import { cosignaturesProblem } from '@core/trust/cosignatures.js';
 import { createDefaultKeyResolver, type BtpsKeyResolver } from '@core/crypto/keyResolver.js';
-import { resolveKeyChainMaxCacheSeconds, resolveRetiredKeyGraceSeconds } from './libs/keyChains.js';
-import { artifactSizeGuard, resolveMaxArtifactSizeKb } from './libs/artifactSizeGuard.js';
+import { resolveKeyChainCacheSeconds } from './libs/keyChains.js';
+import { DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS } from '@core/trust/keyChainTimes.js';
+import { resolveMaxArtifactSizeKb } from './libs/artifactSizeGuard.js';
 import {
   artifactTimeWindowError,
   resolveMaxArtifactAgeSeconds,
 } from './libs/artifactTimeWindow.js';
 import { resolveConnectionTimeoutMs } from './libs/connectionTimeout.js';
 import {
-  resolveMaxConsecutiveInvalidLines,
+  MAX_CONSECUTIVE_INVALID_LINES,
   resolveMaxInFlightPerConnection,
 } from './libs/inFlightLimit.js';
+import {
+  resolveArrivalGate,
+  type BTPArrivalLeave,
+  type BtpsArrivalGate,
+} from './libs/arrivalGate.js';
+import { ARTIFACT_READ_GRACE_MS, MIN_ARTIFACT_BYTES_PER_SECOND } from './libs/readPace.js';
+import {
+  attachmentLimitProblem,
+  resolveAttachmentLimits,
+  type BTPResolvedAttachmentLimits,
+} from '@core/server/schemas/attachmentLimits.js';
 import { BtpArtifactSchemaByType } from '@core/server/schemas/artifacts/artifacts.js';
 import { BtpServerResponseSchema } from '@core/server/schemas/responseSchema.js';
 import { BtpAuthReqDocSchema } from '@core/server/schemas/btpsDocsSchema.js';
@@ -192,17 +204,19 @@ export class BtpsServer {
   private readonly connectionTimeoutMs: number;
   private readonly maxArtifactSizeKb: number;
   private readonly maxInFlightPerConnection: number;
-  private readonly maxConsecutiveInvalidLines: number;
+  /** Since 1.2: places for artifacts across every connection (`maxArtifactsInFlight`). */
+  private readonly arrivals: BtpsArrivalGate;
+  /** Since 1.2: how many attachments a document this server reads may carry, by type. */
+  private readonly attachmentLimits: BTPResolvedAttachmentLimits;
   private readonly maxArtifactAgeSeconds: number;
-  private readonly signAnswers: boolean;
   private readonly keyResolver?: BtpsKeyResolver;
-  /** Since 1.2: what each of this server's identities is, as its platform says. */
-  private readonly entityTypeOf?: BtpsServerOptions['entityTypeOf'];
   /** Since 1.2: how a sender's, a delegator's and an attestor's key is checked against its key chain. */
   private readonly keyChains: BTPKeyChainCheck;
+  /** Since 1.2: how long others may keep this server's identities' key chains (`keyChainCacheSeconds`). */
+  private readonly keyChainCacheSeconds: number;
   /** Since 1.2: what `on(…)` tells its listeners, apart from the artifact handlers. */
   private readonly events = new EventEmitter();
-  /** With signAnswers: each connection's last answer, which the next waits for. */
+  /** Each connection's last answer, which the next waits for while it is signed. */
   private readonly answersOnSocket = new WeakMap<TLSSocket, Promise<void>>();
   private readonly dependencies: {
     trustStore: AbstractTrustStore<BTPTrustRecord>;
@@ -225,44 +239,40 @@ export class BtpsServer {
     this.tlsOptions = options.tlsOptions;
     this.trustStore = options.trustStore;
     this.identityStore = options.identityStore;
-    this.entityTypeOf = options.entityTypeOf;
     this.connectionTimeoutMs = resolveConnectionTimeoutMs(options.connectionTimeoutMs);
     this.maxArtifactSizeKb = resolveMaxArtifactSizeKb(options.maxArtifactSizeKb);
     this.maxInFlightPerConnection = resolveMaxInFlightPerConnection(
       options.maxInFlightPerConnection,
     );
-    this.maxConsecutiveInvalidLines = resolveMaxConsecutiveInvalidLines(
-      options.maxConsecutiveInvalidLines,
-    );
+    this.arrivals = resolveArrivalGate(options.maxArtifactsInFlight, options.maxArtifactsWaiting);
+    this.attachmentLimits = resolveAttachmentLimits(options.maxAttachments, 'receive');
     this.maxArtifactAgeSeconds = resolveMaxArtifactAgeSeconds(options.maxArtifactAgeSeconds);
-    this.signAnswers = options.signAnswers === true;
     // Since 1.2: every arrival's keys are checked against their identity's key
     // chain, asked of its host as this server's identity, unless the resolver
     // gives chains itself. Without a resolver, a key not in DNS is asked of
     // its identity's host, as this server, as an encryption key is.
-    const keyChainMaxCacheSeconds = resolveKeyChainMaxCacheSeconds(options.keyChainMaxCacheSeconds);
-    const ownResolver = createDefaultKeyResolver({
-      from: options.serverIdentity.identity,
-      keyChainMaxCacheSeconds,
-    });
+    // How long a chain is kept is its owner's (its host's maxCacheSeconds), and how long a
+    // rotated-away key still signs is its owner's too (oldKeyValidSeconds): never set here.
+    const ownResolver = createDefaultKeyResolver({ from: options.serverIdentity.identity });
     this.keyResolver = options.keyResolver ?? ownResolver;
     const chains = options.keyResolver?.resolveKeyChain ? options.keyResolver : ownResolver;
     this.keyChains = {
       resolveKeyChain: (identity) =>
         chains.resolveKeyChain?.(identity) ??
         Promise.resolve({ status: 'unavailable', reason: 'no key chain lookup' }),
-      retiredKeyGraceSeconds: resolveRetiredKeyGraceSeconds(options.retiredKeyGraceSeconds),
       maxSkewSeconds: this.maxArtifactAgeSeconds,
-      // A chain's signatures are checked once per window, not on every arrival.
+      // A chain's signatures are checked once per window while its records are the same, not on
+      // every arrival: whether they are the same is the resolver's to say, as its owner allows.
       checked: new Map(),
-      checkedForSeconds: keyChainMaxCacheSeconds,
+      checkedForSeconds: DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS,
     };
-    // Signing every answer is asked for, and without a selector no device could check one.
-    if (this.signAnswers && !options.serverIdentity.selector) {
+    this.keyChainCacheSeconds = resolveKeyChainCacheSeconds(options.keyChainCacheSeconds);
+    // Since 1.2 every answer is signed, and without a selector no one could check one.
+    if (!options.serverIdentity.selector) {
       throw new BTPErrorException({
         code: 'INVALID_CONFIG',
         message:
-          'signAnswers needs serverIdentity.selector: the selector the key is published under',
+          'serverIdentity.selector is required: the selector the key is published under, which signs every answer',
       });
     }
     this.middlewareManager = new MiddlewareManager(options.middlewarePath);
@@ -362,7 +372,7 @@ export class BtpsServer {
    * Handles an incoming TLS socket connection.
    *
    * This method sets up data and error event listeners for the socket and its associated
-   * data stream (split2). It handles parsing, validating, verifying, and processing BTPS requests.
+   * line stream (lineFramerStream). It handles parsing, validating, verifying, and processing BTPS requests.
    *
    * ⚠️ Important:
    * - Ensures per-connection event handlers are cleaned up via `off()` in the `close` handler.
@@ -373,19 +383,78 @@ export class BtpsServer {
    */
   private handleConnection(socket: TLSSocket) {
     const ipAddress = socket.remoteAddress ?? 'unknown';
-    // An artifact over the limit: stop reading lines, answer, and end the
-    // connection gently while the guard drops whatever else the peer sends,
-    // so the answer reaches a peer that is still sending.
-    const sizeGuard = artifactSizeGuard(this.maxArtifactSizeKb, (error) => {
-      sizeGuard.unpipe(stream);
-      stream.destroy();
+    // Each line is one artifact, cut from the connection's bytes in time that grows with the line
+    // (BtpsLineFramer). One over the limit is never held: no more lines are read, it is answered,
+    // and the connection ends gently while the rest the peer sends is dropped, so the answer
+    // reaches a peer that is still sending.
+    const framer = BtpsLineFramer.utf8({ maxLineBytes: Math.floor(this.maxArtifactSizeKb * 1024) });
+    // Each line takes a place on the server (maxArtifactsInFlight) before its first byte is read.
+    // Places held by this connection's lines, in the order the lines come out: each line gives up
+    // its own once answered. While one waits, nothing more is read: TCP holds the sender.
+    const places: BTPArrivalLeave[] = [];
+    let stopWaiting: (() => void) | undefined;
+    const admit = (): boolean | Promise<boolean> => {
+      const ticket = this.arrivals.enter();
+      if (ticket.state === 'full') return false;
+      if (ticket.state === 'in') {
+        places.push(ticket.leave);
+        return true;
+      }
+      stopWaiting = ticket.cancel;
+      return ticket.admitted.then((leave) => {
+        stopWaiting = undefined;
+        if (!leave) return false;
+        // A place that came as the connection closed goes straight to the next.
+        if (socket.destroyed) {
+          leave();
+          return false;
+        }
+        places.push(leave);
+        return true;
+      });
+    };
+    const endWith = (error: BTPErrorException) => {
       const { reqCtx, resCtx } = createContexts();
       const errorReq = reqCtx as BTPRequestCtx<'before', 'onError'>;
       errorReq.error = error;
       this.handleOnSocketError(error, { req: errorReq, res: resCtx }, 'end');
+    };
+    const stream = lineFramerStream(framer, {
+      onOverflow: () => {
+        // The line too large never comes out: its place, the last taken, is given up now.
+        places.pop()?.();
+        endWith(
+          new BTPErrorException({
+            ...BTP_ERROR_ARTIFACT_TOO_LARGE,
+            message: `${BTP_ERROR_ARTIFACT_TOO_LARGE.message}: ${this.maxArtifactSizeKb} KB`,
+          }),
+        );
+      },
+      admit,
+      // Every place taken and the queue full: this sender sends again later. A wait ended by the
+      // connection closing is refused too, with no one left to answer.
+      onRefused: () => {
+        if (!socket.destroyed) endWith(new BTPErrorException(BTP_ERROR_TEMPORARILY_UNAVAILABLE));
+      },
+      // An artifact arriving slower than the server takes is cut off, and its place, the last
+      // taken, freed: a peer cannot hold one by sending a byte at a time. Nothing more is waited for.
+      pace: {
+        graceMs: ARTIFACT_READ_GRACE_MS,
+        minBytesPerSecond: MIN_ARTIFACT_BYTES_PER_SECOND,
+        onTooSlow: () => {
+          places.pop()?.();
+          const error = new BTPErrorException(BTP_ERROR_SOCKET_TIMEOUT, {
+            cause: `the artifact arrived slower than ${MIN_ARTIFACT_BYTES_PER_SECOND} bytes a second`,
+            meta: { remoteAddress: socket.remoteAddress },
+          });
+          const { reqCtx, resCtx } = createContexts();
+          const errorReq = reqCtx as BTPRequestCtx<'before', 'onError'>;
+          errorReq.error = error;
+          this.handleOnSocketError(error, { req: errorReq, res: resCtx }, 'destroy');
+        },
+      },
     });
-    socket.pipe(sizeGuard);
-    const stream = sizeGuard.pipe(split2());
+    socket.pipe(stream);
     const createIdentityRef = () => {
       let toIdentity: string | undefined = undefined;
       let fromIdentity: string | undefined = undefined;
@@ -446,7 +515,8 @@ export class BtpsServer {
     let invalidInARow = 0;
 
     stream.on('data', async (line: string) => {
-      if (!line.trim()) return;
+      const leave = places.shift();
+      if (!line.trim()) return leave?.();
 
       const lineIdentity = createIdentityRef();
       const { reqCtx: parseReq, resCtx: parseRes } = createContexts(lineIdentity);
@@ -507,7 +577,7 @@ export class BtpsServer {
         if (parseError || !data) {
           const errorToSend = parseError ?? BTP_ERROR_INVALID_JSON;
           invalidInARow++;
-          if (invalidInARow >= this.maxConsecutiveInvalidLines) {
+          if (invalidInARow >= MAX_CONSECUTIVE_INVALID_LINES) {
             return this.handleOnSocketError(
               new BTPErrorException(errorToSend),
               { req: parseReq as BTPRequestCtx<'before', 'onError'>, res: parseRes },
@@ -526,6 +596,20 @@ export class BtpsServer {
               ...BTP_ERROR_VERSION_UNSUPPORTED,
               message: `${BTP_ERROR_VERSION_UNSUPPORTED.message}: supports ${MIN_SUPPORTED_VERSION} to ${MAX_SUPPORTED_VERSION}`,
             },
+            parseRes.reqId,
+          );
+        }
+
+        // Since 1.2: a document this server can read carries no more attachments than it takes.
+        // One encrypted is counted where it is opened (decryptVerify's maxAttachments).
+        const over = attachmentLimitProblem(
+          (data.artifact as { document?: unknown }).document,
+          this.attachmentLimits,
+        );
+        if (over) {
+          return this.sendBtpsError(
+            socket,
+            { ...BTP_ERROR_VALIDATION, message: `${BTP_ERROR_VALIDATION.message}: ${over}` },
             parseRes.reqId,
           );
         }
@@ -576,13 +660,15 @@ export class BtpsServer {
         // A line is in flight until its answer is written, signed or not, so the
         // in-flight limit also bounds answers still waiting to be signed.
         await this.answersOnSocket.get(socket);
+        leave?.();
         inFlight--;
         if (stream.isPaused() && !stream.destroyed) stream.resume();
       }
     });
 
     socket.setTimeout(this.connectionTimeoutMs, () => {
-      if (inFlight > 0) {
+      // Waiting for a place is the server's doing, not an idle sender's.
+      if (inFlight > 0 || stopWaiting) {
         socket.setTimeout(this.connectionTimeoutMs);
         return;
       }
@@ -616,13 +702,14 @@ export class BtpsServer {
     };
 
     socket.on('error', handleError);
-    sizeGuard.on('error', handleError);
     stream.on('error', handleError);
 
     // Cleanup to avoid memory leaks and max listener warnings
     socket.on('close', () => {
+      // Lines read but never handled, and a wait, give their places to the next.
+      stopWaiting?.();
+      for (const leave of places.splice(0)) leave();
       socket.off('error', handleError);
-      sizeGuard.off('error', handleError);
       if (typeof stream.off === 'function') stream.off('error', handleError);
     });
   }
@@ -701,10 +788,15 @@ export class BtpsServer {
         };
     if (!restRecord) return this.sendBtpsError(res.socket, BTP_ERROR_IDENTITY_NOT_FOUND, res.reqId);
     // Since 1.2, to a 1.2.0 lookup: the answer names its identity, so it cannot
-    // be taken for another's, and carries the key chain when asked.
+    // be taken for another's, and carries the key chain when asked, with how long
+    // its asker may keep it: this server's to say, of its own identities.
     const document: BTPIdentityResDoc = isVersionBelow(artifact.version, '1.2.0')
       ? restRecord
-      : { ...restRecord, identity, ...(keyChain && { keyChain }) };
+      : {
+          ...restRecord,
+          identity,
+          ...(keyChain && { keyChain, maxCacheSeconds: this.keyChainCacheSeconds }),
+        };
     const data: BTPServerResponse = {
       ...this.prepareBtpsResponse({ ok: true, message: 'success', code: 200 }, res.reqId),
       type: 'btps_response',
@@ -1253,9 +1345,7 @@ export class BtpsServer {
       async (identity, selector, _fingerprint, forwarded) => {
         // A forwarded cosignature's key by its history: rotated away as planned still holds; compromised never does.
         const keyChains =
-          forwarded && this.keyChains
-            ? { ...this.keyChains, retiredKeyGraceSeconds: Infinity }
-            : this.keyChains;
+          forwarded && this.keyChains ? { ...this.keyChains, anyAge: true } : this.keyChains;
         const { key } = await checkedSignatureKey(identity, selector, this.keyResolver, keyChains);
         return key;
       },
@@ -1424,8 +1514,6 @@ export class BtpsServer {
     }
 
     if (artifact.type === 'TRUST_REQ') {
-      const owes = await this.detailsOwedByPerson(artifact);
-      if (owes) return { isTrusted: false, error: owes };
       const { isValid, error } = validateTrustRequest(trustRecord, artifact);
       return { isTrusted: isValid, error };
     } else {
@@ -1445,30 +1533,6 @@ export class BtpsServer {
     }
   }
 
-  /**
-   * Since 1.2: a person's trust request that asks for details without giving its own. It is
-   * refused unless its receiver is an organisation, as `entityTypeOf` says: a person asking an
-   * organisation gives nothing in return. A receiver this server cannot say is held to be a
-   * person. An organisation's request is held to it by the schema, whoever receives it.
-   */
-  private async detailsOwedByPerson(
-    artifact: BTPTransporterArtifact,
-  ): Promise<BTPErrorException | undefined> {
-    const { permissions, entityType, given } = artifact;
-    if (!permissions || entityType !== 'person') return undefined;
-    const [first] = detailsOwed(permissions, entityType, given);
-    if (!first) return undefined;
-    let receiver: BTPEntityType | undefined;
-    try {
-      receiver = await this.entityTypeOf?.(artifact.to);
-    } catch {
-      receiver = undefined;
-    }
-    if (receiver === 'organisation') return undefined;
-    return new BTPErrorException(BTP_ERROR_VALIDATION, {
-      cause: `asks for ${first.asked} without giving ${first.owed}`,
-    });
-  }
 
   /**
    * A trust records how the documents and events sent over it travel:
@@ -1894,14 +1958,23 @@ export class BtpsServer {
       return;
     }
 
-    if (!this.signAnswers) {
-      this.writeAnswer(socket, artifact, action);
+    // Since 1.2, every answer is signed as this server, after its reqId is set. A key held here
+    // signs at once, so the answer goes out now, as an unsigned one did.
+    if (!('signer' in this.serverIdentity)) {
+      const key = this.serverIdentity;
+      this.writeAnswer(
+        socket,
+        artifact.signature
+          ? artifact
+          : this.signedWith(artifact, (unsigned) => signBtpPayload(unsigned, key)),
+        action,
+      );
       return;
     }
-    // Signed as this server, after its reqId is set. Signing may take time (a KMS), so each
-    // answer on a connection goes out after every earlier one, and so does any close it asks
-    // for: a later answer that ends the connection never drops an earlier one still signing.
-    // An answer that fails is reported, and the ones after it still go out.
+    // A Signer may take time (a KMS), so each answer on a connection goes out after every
+    // earlier one, and so does any close it asks for: a later answer that ends the connection
+    // never drops an earlier one still signing. An answer that fails is reported, and the ones
+    // after it still go out.
     const earlier = this.answersOnSocket.get(socket) ?? Promise.resolve();
     const answer = earlier
       .then(async () => {
@@ -1920,20 +1993,37 @@ export class BtpsServer {
    * when signing fails, which the failure reports to onError.
    */
   private async signAnswer(artifact: BTPServerResponse): Promise<BTPServerResponse> {
-    const unsigned: BTPServerResponse = {
+    if (!('signer' in this.serverIdentity)) {
+      const key = this.serverIdentity;
+      return this.signedWith(artifact, (unsigned) => signBtpPayload(unsigned, key));
+    }
+    const { signer } = this.serverIdentity;
+    const unsigned = this.toBeSigned(artifact);
+    try {
+      return { ...unsigned, signature: await signBtpPayloadWithSigner(unsigned, signer) };
+    } catch (error) {
+      this.onError?.(transformToBTPErrorException(error));
+      return artifact;
+    }
+  }
+
+  /** `artifact` as this server signs it: by it, under its own selector. */
+  private toBeSigned(artifact: BTPServerResponse): BTPServerResponse {
+    return {
       ...artifact,
       signedBy: this.serverIdentity.identity,
       selector: this.serverIdentity.selector,
     };
+  }
+
+  /** `artifact` signed at once with `sign`; unsigned when signing fails, which is reported to onError. */
+  private signedWith(
+    artifact: BTPServerResponse,
+    sign: (unsigned: BTPServerResponse) => BTPServerResponse['signature'],
+  ): BTPServerResponse {
+    const unsigned = this.toBeSigned(artifact);
     try {
-      const signature =
-        'signer' in this.serverIdentity
-          ? await signBtpPayloadWithSigner(unsigned, this.serverIdentity.signer)
-          : signBtpPayload(unsigned, {
-              publicKey: this.serverIdentity.publicKey,
-              privateKey: this.serverIdentity.privateKey,
-            });
-      return { ...unsigned, signature };
+      return { ...unsigned, signature: sign(unsigned) };
     } catch (error) {
       this.onError?.(transformToBTPErrorException(error));
       return artifact;

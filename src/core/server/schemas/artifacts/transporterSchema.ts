@@ -110,11 +110,12 @@ export const BtpTransporterArtifactBaseSchema = z.object({
 type TransporterEnvelope = z.infer<typeof BtpTransporterArtifactBaseSchema>;
 
 /**
- * Since 1.2: what a trust request owes for the details it asks, and does not give. You give
- * what you ask for, a date of birth and a registration number swapping between kinds; empty
- * when it gives all it owes. Every request from an organisation is held to it on arrival. A
- * person's is held to it unless the receiver is an organisation (the receiving server knows,
- * from its `entityTypeOf` option): a person asking an organisation gives nothing in return.
+ * Since 1.2: the details a trust request asks for and does not give in return, counting a date
+ * of birth and a registration number as each other's return between a person and an
+ * organisation; empty when it gives back all it asks for. BTPS holds no request to it: whether a
+ * request must give back what it asks is its receiver's decision, its platform's or its user's.
+ * A platform with a rule of its own reads it here: to refuse, in a `before onArtifact`
+ * middleware, which answers the sender; to ask its user, where it takes the request.
  */
 export function detailsOwed(
   permissions: readonly { name: string }[],
@@ -167,26 +168,14 @@ function permissionEnvelopeProblems(data: TransporterEnvelope): [string, string]
   }
 
   const { entityType } = data;
-  const other = entityType && IDENTITY_DETAIL[entityType === 'person' ? 'organisation' : 'person'];
   if (data.permissions && !entityType) {
     problems.push(['entityType', 'entityType comes with permissions']);
   }
   if (data.granted && !entityType) {
     problems.push(['entityType', 'entityType comes with granted']);
   }
-  if (data.permissions && entityType === 'organisation') {
-    // An organisation gives what it asks for, to anyone. A person's request is held to it by
-    // the receiving server, which alone knows what the receiver is (detailsOwed).
-    for (const { asked, owed } of detailsOwed(data.permissions, entityType, data.given)) {
-      problems.push(['given', `asks for ${asked} without giving ${owed}`]);
-    }
-  }
-  if (other && data.given?.includes(other)) {
-    problems.push(['given', `a ${entityType} never gives ${other}`]);
-  }
-  if (other && data.granted?.includes(other)) {
-    problems.push(['granted', `a ${entityType} never grants ${other}`]);
-  }
+  // Which details a party asks for, gives or grants, of whatever kind it is, is its own and its
+  // receiver's to judge, never BTPS's (detailsOwed): only their names and shapes are checked here.
   // A details refresh artifact names the details it is about; a response is always encrypted.
   const isDetails = (DETAILS_ARTIFACT_TYPES as readonly string[]).includes(data.type);
   if (isDetails && data.details === undefined) {
@@ -285,7 +274,8 @@ export const BtpTransporterArtifactSchema = BtpTransporterArtifactBaseSchema.sup
       }
     } else {
       // If not encrypted, document must match the schema for the type
-      const schema = processBtpDocSchema(data.type, data.version);
+      // Attachments to their schema's ceiling only: a receiving server holds them to its own limits.
+      const schema = processBtpDocSchema(data.type, data.version, 'ceiling');
       if (!schema) return false;
       if (!schema.safeParse(data.document).success) {
         ctx.addIssue({

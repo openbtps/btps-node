@@ -82,7 +82,7 @@ describe('finding keys', () => {
 
   const serverWith = (more: object = {}) => {
     const options: BtpsServerOptions = {
-      serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv' },
+      serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
       trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
       tlsOptions: { key: 'test-key', cert: 'test-cert' },
       ...more,
@@ -330,29 +330,26 @@ describe('the default key resolver', () => {
     const serverWith = (more: object = {}) => {
       vi.spyOn(tls, 'createServer').mockReturnValue(new EventEmitter() as unknown as tls.Server);
       return new BtpsServer({
-        serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         ...more,
       });
     };
 
-    it("keeps the host's answer for keyChainMaxCacheSeconds, and never an answer that fails its checks", async () => {
+    it("keeps the host's answer as long as its owner's host says, and never an answer that fails its checks", async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const lookup = vi
           .spyOn(BtpsClient.prototype, 'lookupKeyChain')
-          .mockResolvedValueOnce(chain)
+          .mockResolvedValueOnce({ ...chain, maxCacheSeconds: 60 })
           .mockResolvedValueOnce({ status: 'invalid', reason: 'stale' })
           .mockResolvedValueOnce({ status: 'invalid', reason: 'stale' })
           .mockResolvedValue({ status: 'unavailable', reason: 'a 1.1 host' });
-        const resolver = createDefaultKeyResolver({
-          from: 'host$client.example',
-          keyChainMaxCacheSeconds: 60,
-        });
+        const resolver = createDefaultKeyResolver({ from: 'host$client.example' });
 
-        expect(await resolver.resolveKeyChain?.('alice$vendor.example')).toEqual(chain);
-        expect(await resolver.resolveKeyChain?.('ALICE$vendor.example')).toEqual(chain);
+        expect(await resolver.resolveKeyChain?.('alice$vendor.example')).toMatchObject(chain);
+        expect(await resolver.resolveKeyChain?.('ALICE$vendor.example')).toMatchObject(chain);
         expect(lookup).toHaveBeenCalledTimes(1);
         expect(lookup).toHaveBeenCalledWith('alice$vendor.example', 'host$client.example');
 
@@ -395,15 +392,40 @@ describe('the default key resolver', () => {
       expect(keyResolver.resolveKeyChain).toHaveBeenCalledWith('alice$vendor.example');
     });
 
-    it('takes a usable grace and cache time, and warns about any other', () => {
+    it("keeps a chain no longer than the protocol's hour, whatever its owner's host says, and 5 minutes when it says none", async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const lookup = vi
+          .spyOn(BtpsClient.prototype, 'lookupKeyChain')
+          .mockResolvedValue({ ...chain, maxCacheSeconds: 99_999 });
+        const resolver = createDefaultKeyResolver({ from: 'host$client.example' });
+        await resolver.resolveKeyChain?.('alice$vendor.example');
+        vi.setSystemTime(Date.now() + 3_599_000);
+        await resolver.resolveKeyChain?.('alice$vendor.example');
+        expect(lookup).toHaveBeenCalledTimes(1);
+        vi.setSystemTime(Date.now() + 2_000);
+        await resolver.resolveKeyChain?.('alice$vendor.example');
+        expect(lookup).toHaveBeenCalledTimes(2);
+
+        lookup.mockResolvedValue(chain);
+        await resolver.resolveKeyChain?.('bob$vendor.example');
+        vi.setSystemTime(Date.now() + 301_000);
+        await resolver.resolveKeyChain?.('bob$vendor.example');
+        expect(lookup).toHaveBeenCalledTimes(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("takes how long others may keep its own identities' chains, and warns about a value it cannot use", () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const server = serverWith({ retiredKeyGraceSeconds: 0, keyChainMaxCacheSeconds: -1 });
-      expect(server['keyChains'].retiredKeyGraceSeconds).toBe(0);
-      expect(
-        serverWith({ retiredKeyGraceSeconds: Number.NaN })['keyChains'].retiredKeyGraceSeconds,
-      ).toBe(86_400);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('keyChainMaxCacheSeconds -1'));
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('retiredKeyGraceSeconds NaN'));
+      expect(serverWith()['keyChainCacheSeconds']).toBe(300);
+      expect(serverWith({ keyChainCacheSeconds: 0 })['keyChainCacheSeconds']).toBe(0);
+      expect(serverWith({ keyChainCacheSeconds: 90 })['keyChainCacheSeconds']).toBe(90);
+      expect(serverWith({ keyChainCacheSeconds: -1 })['keyChainCacheSeconds']).toBe(300);
+      expect(serverWith({ keyChainCacheSeconds: 7200 })['keyChainCacheSeconds']).toBe(3600);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('keyChainCacheSeconds -1'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('keyChainCacheSeconds 7200'));
     });
   });
 });

@@ -27,7 +27,7 @@ BTPS is a protocol with rules and options: it refuses what breaks the rules, and
 Before an artifact reaches your handler, `BtpsServer` refuses:
 
 - a signature that does not match the content, or a key that is not the one the sender publishes, so altered, redirected and spoofed artifacts never arrive;
-- an artifact signed outside the time window (5 minutes by default, `maxArtifactAgeSeconds`);
+- an artifact signed outside the time window (300 seconds, that is 5 minutes);
 - an artifact without an active trust, and one sent in the clear over a trust that requires encryption;
 - since 1.2, a key its identity's key chain retired or revoked, and what a trust's permissions do not allow;
 - an address with a second separator or a `:`;
@@ -107,7 +107,7 @@ A declined sender is held back by the trust record's `retryAfterDate`, and a blo
 
 **Verification: facts, and your own list.** A trust request may carry a verification, a statement that a provider checked its sender. `verificationFacts` reports facts only: whether the signature holds, whether it has expired, whether the verifier serves the sender's domain, and whether it is that domain's operator. Only a domain's operator may verify (`verifierRefusal`). A valid signature makes no one verified: keep your own list of the verifiers you trust, and decide which facts you require, for example an operator you list, in date. Never show a sender as verified on a signature alone.
 
-**One key pair, the operator's.** Run your server as your domain's operator (`admin$<domain>`), with the key published at its selector. The same key signs identity-lookup answers and, with `signAnswers`, every answer, and devices pin it with `requireSignedBy`. Never run a separate `server$<domain>` identity: clients take a lookup answer only from the operator.
+**One key pair, the operator's.** Run your server as your domain's operator (`admin$<domain>`), with the key published at its selector (`serverIdentity.selector`, required since 1.2). The same key signs identity-lookup answers and, since 1.2, every answer, and devices pin it with `requireSignedBy`. Keep it where signing is cheap. Never run a separate `server$<domain>` identity: clients take a lookup answer only from the operator.
 
 **A device's key to an encrypted document.** `wrapForAgent` re-wraps a document's key to a device's own key. Wrap only to the device record of the identity whose key unwraps, the device that asked as your agent authentication identified it: given another identity's device, it would hand that device this identity's document.
 
