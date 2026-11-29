@@ -38,7 +38,7 @@ graph TD
 
 - **Step 1:** Your code encrypts and signs the document with `signEncrypt`; `BtpsClient` does not sign or encrypt
 - **Step 2:** Client looks up the recipient's BTPS server (host and selector) in the `_btps.host` DNS record
-- **Step 3:** Client checks the artifact's shape and sends it over a secure TLS connection
+- **Step 3:** Client checks the artifact's shape and sends it over a secure TLS connection, as one JSON line. Since 1.2 it writes the line in pieces of about 1 MiB, so a large artifact is not held a second time to be sent ([The sender's memory](../protocol/specifications/limits.md#large-documents))
 - **Step 4:** Server verifies, processes, and responds
 
 ## Use Cases

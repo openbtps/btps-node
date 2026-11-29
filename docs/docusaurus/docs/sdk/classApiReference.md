@@ -266,6 +266,8 @@ Sends a pre-signed BTPS artifact to the server. **Note**: The artifact must be p
 - **timeoutMs**: `number` (optional) – How long to wait for the answer, in milliseconds: the client's `replyTimeoutMs` by default (20000), never below 10000
 - **Returns**: `Promise<BTPClientResponse>` ([BTPClientResponse](./typesAndInterfaces.md#btpclientresponse))
 
+The artifact goes out as one line, `JSON.stringify(artifact)` and a newline. Since 1.2, the client writes that line in pieces of about 1 MiB, waiting while the connection's buffer is full, so a large artifact is never held a second time as one string to be sent ([The sender's memory](../protocol/specifications/limits.md#large-documents)). Sends on one connection are written one after another, so two sent at once never interleave. The bytes on the wire are the same as one write. A send whose line cannot be written is answered with a `BTPErrorException` in `error`: `BTP_ERROR_CONNECTION_CLOSED` when the connection closed mid-line, `BTP_ERROR_VALIDATION` for an artifact that contains itself.
+
 **Example:**
 
 ```js

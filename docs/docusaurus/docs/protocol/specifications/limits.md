@@ -600,6 +600,20 @@ refused, with `BTP_ERROR_ARTIFACT_TOO_LARGE`. A document meant for any 1.2
 receiver should stay within 64 MB. To a 1.1 receiver, stay within 1 MB, or
 within its default 5 MB where it is known to use it.
 
+**The sender's memory.** Since 1.2, `BtpsClient`, and so `BtpsTransporter`,
+does not make an artifact's line into one string to send it. It writes the
+same line, `JSON.stringify(artifact)` and a newline, in pieces of about
+1 MiB, and waits while the connection's buffer is full. A connection's lines are written one
+after another, so two artifacts sent at once never interleave. Measured with
+a 50 MB encrypted agreement (six PDFs, 28 MB of files): one send took about
+21 MB of extra memory in the sending process, where writing it as one string
+took about 164 MB, and two sent at once on one connection about 22 MB. The
+bytes on the wire are the same, so a receiver of any version sees nothing
+different. A line that cannot be written, because the connection closed
+mid-line, answers its send with `BTP_ERROR_CONNECTION_CLOSED`. This changes
+only the sender: a receiving server still holds about three times an artifact
+while it reads and checks it.
+
 ## Client and transporter settings
 
 How long a sender waits, and how many connections it keeps. A value below the

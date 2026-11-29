@@ -63,6 +63,7 @@ This page is our recommendation for doing it safely: what changes for you, the o
 - `encryptBtpPayload`, `decryptBtpPayload` and `decryptBtpPayloadWithDecrypter`, and the payloads they write and read. The stream functions 1.2 adds beside them ([Large payloads, a piece at a time](../protocol/security/decryption.md#large-payloads-a-piece-at-a-time)) are optional and need no migration: they read and write the same artifacts.
 - `signBtpPayload`, `verifySignature`, `decryptBtpPayload`, `signEncrypt` and `decryptVerify` keep their API, results and errors. They are lighter on a large document ([Lighter whole functions](../protocol/security/decryption.md#lighter-whole-functions)), with nothing to change. A signature made by `signBtpPayloadStream` verifies with `verifySignature`, and one made by `signBtpPayload` with `verifySignatureStream`.
 - Your own `Signer`. `signDigest` is optional, and only `signBtpPayloadStreamWithSigner` needs it.
+- `send` and `transport` keep their API. `BtpsClient` writes a large artifact's line a piece at a time, so it no longer holds the line whole ([Large documents](../protocol/specifications/limits.md#large-documents)), with nothing to change. The bytes on the wire are the same.
 
 ## Upgrade, step by step
 

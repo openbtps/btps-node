@@ -4,6 +4,38 @@ All notable changes to `@btps/sdk` and the BTPS protocol it implements. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
+
+`BtpsClient` sends a large artifact without holding it twice: it writes the
+artifact's line a piece at a time instead of as one string. The bytes on the
+wire are unchanged. Everything else is as in rc.3.6 below;
+`@btps/boundview` is released in step, unchanged.
+
+### Changed
+
+- **A large artifact is sent a piece at a time.** `BtpsClient` wrote each
+  artifact as one string, `JSON.stringify(artifact) + '\n'`, in one socket
+  write: for a 50 MB encrypted agreement that is a 50 MB string, the joined
+  line and a socket buffer of about 50 MB. It now writes exactly the same
+  line in pieces of about 1 MiB, each write waiting for the connection's
+  buffer to empty when it is full, or for the connection to close. A long
+  string, such as the encrypted `document`, is cut into slices, never
+  between the two halves of a character outside the BMP; small members are
+  gathered into one piece, so a small artifact is still one write. A
+  connection's lines are written one after another, so two artifacts sent at
+  once on one connection never interleave. A line that cannot be written
+  answers its send with a `BTPErrorException`: `BTP_ERROR_CONNECTION_CLOSED`
+  when the connection closed mid-line, `BTP_ERROR_VALIDATION` for an artifact
+  that contains itself. There is no option and no API change, and
+  `BtpsTransporter` benefits with no change. The wire is unchanged, still one
+  JSON artifact to a line, so 1.1 and 1.2 receivers see nothing different.
+  Measured with a real agreement of six PDFs (28 MB of files, a 50 MB
+  encrypted artifact), Node with `--max-old-space-size=320`: the sending
+  process's extra memory for one send +164 → +21 MB, and for two sent at
+  once on one connection +164 → +22 MB (heap +150 → +16 MB), in the same
+  time. A receiving server still holds about three times an artifact while
+  it reads and checks it.
+
 ## [1.2.0-rc.3.6] — 2026-11-29 (beta, release candidate)
 
 Every 1.2 server holds a sender to the same rules. It takes artifacts up to
