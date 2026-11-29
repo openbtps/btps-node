@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod';
+import { MAX_KEY_CHAIN_CACHE_SECONDS } from '@core/trust/keyChainTimes.js';
 import { CURRENCY_CODES } from '../constants/currency.js';
 import { BTPS_FIELD_LIMITS } from '../constants/limits.js';
 import { BtpSignatureSchema, identitySchema } from './shared.js';
@@ -1072,6 +1073,8 @@ export const BtpIdentityResDocSchema = z.object({
   version: z.string(),
   identity: identitySchema.optional(),
   keyChain: BtpKeyChainSchema.optional(),
+  // Since 1.2, with keyChain: how long its asker may keep it, its owner's host's say.
+  maxCacheSeconds: z.number().int().min(0).max(MAX_KEY_CHAIN_CACHE_SECONDS).optional(),
 });
 
 /**

@@ -12,8 +12,12 @@ import type { BTPKeyChainLookup } from '@core/trust/types.js';
 /** What a key is looked up for: checking a signature, or encrypting to a receiver. */
 export type BTPKeyUse = 'verify' | 'encrypt';
 
-/** Since 1.2: the longest a key chain is trusted from a cache, in seconds, unless a server sets `keyChainMaxCacheSeconds`. */
-export const DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS = 300;
+import {
+  DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS,
+  keyChainCacheSecondsOf,
+} from '@core/trust/keyChainTimes.js';
+
+export { DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS };
 
 /**
  * Since 1.2: finds the public keys BTPS checks and encrypts with, so a
@@ -28,8 +32,9 @@ export interface BtpsKeyResolver {
   /**
    * Since 1.2, optional: `identity`'s key chain, from its host (see
    * `BtpsClient.lookupKeyChain`). A resolver that caches it keeps an answer no
-   * longer than the server's `keyChainMaxCacheSeconds`: that is the longest a
-   * revoked key can still be taken.
+   * longer than the answer's own `maxCacheSeconds`, its owner's host's say (the
+   * protocol's 300 when it says none, never more than 3600): that is the longest
+   * a revoked key can still be taken. It may keep it less long.
    */
   resolveKeyChain?(identity: string): Promise<BTPKeyChainLookup>;
 }
@@ -46,22 +51,21 @@ export interface BtpsKeyResolver {
  * key from the host must be the one at the selector the signature names.
  *
  * Since 1.2, it also gives an identity's key chain from its host, asking as
- * `from`, and keeps each answer (a chain, or none to be had) for
- * `keyChainMaxCacheSeconds`. An answer that fails its checks is not kept.
- * Without `from`, it has no `resolveKeyChain`, so a server given it still
- * asks for chains itself, as its own identity.
+ * `from`, and keeps each chain as long as its owner's host says
+ * (`maxCacheSeconds`), and none to be had for the protocol's default. An
+ * answer that fails its checks is not kept. Without `from`, it has no
+ * `resolveKeyChain`, so a server given it still asks for chains itself, as its
+ * own identity.
  */
 export const createDefaultKeyResolver = (options?: {
   from?: string;
   btpMtsOptions?: Omit<ConnectionOptions, 'port' | 'host'>;
-  keyChainMaxCacheSeconds?: number;
 }): BtpsKeyResolver => {
   // Loaded only when needed, so the core does not depend on the client.
   const clientFor = async (identity: string) => {
     const { BtpsClient } = await import('../../client/btpsClient.js');
     return new BtpsClient({ to: identity, btpMtsOptions: options?.btpMtsOptions, maxRetries: 0 });
   };
-  const maxAgeMs = (options?.keyChainMaxCacheSeconds ?? DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS) * 1000;
   const chains = new Map<string, { lookup: BTPKeyChainLookup; until: number }>();
   const from = options?.from;
   return {
@@ -90,8 +94,13 @@ export const createDefaultKeyResolver = (options?: {
         try {
           const lookup = await client.lookupKeyChain(identity, from);
           const now = Date.now();
-          if (lookup.status === 'invalid') chains.delete(key);
-          else chains.set(key, { lookup, until: now + maxAgeMs });
+          // A chain for as long as its owner's host says; none to be had for the protocol's default.
+          const seconds =
+            lookup.status === 'chain'
+              ? keyChainCacheSecondsOf(lookup.maxCacheSeconds)
+              : DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS;
+          if (lookup.status === 'invalid' || seconds === 0) chains.delete(key);
+          else chains.set(key, { lookup, until: now + seconds * 1000 });
           // Past this many identities, answers whose time has passed are let go.
           if (chains.size > 10_000) {
             for (const [name, kept] of chains) if (kept.until <= now) chains.delete(name);
