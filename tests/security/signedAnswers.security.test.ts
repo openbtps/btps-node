@@ -31,7 +31,6 @@ describe('a sender that writes only lines a server cannot read', () => {
     const signer = new PemSigner(keys);
     provider = await startProvider('signs.test', {
       server: {
-        signAnswers: true,
         serverIdentity: {
           identity: 'admin$signs.test',
           selector: 'btps1',

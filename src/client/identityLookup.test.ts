@@ -74,7 +74,7 @@ describe('identity lookup through the host', () => {
       computeId('bob$saas.test'),
     );
     const server = new BtpsServer({
-      serverIdentity: { identity: 'admin$saas.test', ...operatorKeys },
+      serverIdentity: { identity: 'admin$saas.test', ...operatorKeys, selector: 'btps1' },
       trustStore: new JsonTrustStore({ connection: path.join(dir, 'trust.json') }),
       identityStore,
       tlsOptions: { key: 'test-key', cert: 'test-cert' },

@@ -65,6 +65,9 @@ export class BtpsConfigService {
       identity: serverIdentity,
       publicKey: Buffer.from(publicKey, 'base64').toString('utf8'),
       privateKey: Buffer.from(privateKey, 'base64').toString('utf8'),
+      // Since 1.2 the server signs every answer under the selector its key is published at.
+      selector:
+        this.configService.get<string>('BTPS_IDENTITY_SELECTOR') ?? 'btps1',
     };
   }
 

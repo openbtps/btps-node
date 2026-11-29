@@ -213,7 +213,6 @@ export class BtpsServer {
   private readonly attachmentLimits: BTPResolvedAttachmentLimits;
   private readonly maxConsecutiveInvalidLines: number;
   private readonly maxArtifactAgeSeconds: number;
-  private readonly signAnswers: boolean;
   private readonly keyResolver?: BtpsKeyResolver;
   /** Since 1.2: what each of this server's identities is, as its platform says. */
   private readonly entityTypeOf?: BtpsServerOptions['entityTypeOf'];
@@ -221,7 +220,7 @@ export class BtpsServer {
   private readonly keyChains: BTPKeyChainCheck;
   /** Since 1.2: what `on(…)` tells its listeners, apart from the artifact handlers. */
   private readonly events = new EventEmitter();
-  /** With signAnswers: each connection's last answer, which the next waits for. */
+  /** Each connection's last answer, which the next waits for while it is signed. */
   private readonly answersOnSocket = new WeakMap<TLSSocket, Promise<void>>();
   private readonly dependencies: {
     trustStore: AbstractTrustStore<BTPTrustRecord>;
@@ -257,7 +256,6 @@ export class BtpsServer {
       options.maxConsecutiveInvalidLines,
     );
     this.maxArtifactAgeSeconds = resolveMaxArtifactAgeSeconds(options.maxArtifactAgeSeconds);
-    this.signAnswers = options.signAnswers === true;
     // Since 1.2: every arrival's keys are checked against their identity's key
     // chain, asked of its host as this server's identity, unless the resolver
     // gives chains itself. Without a resolver, a key not in DNS is asked of
@@ -279,12 +277,12 @@ export class BtpsServer {
       checked: new Map(),
       checkedForSeconds: keyChainMaxCacheSeconds,
     };
-    // Signing every answer is asked for, and without a selector no device could check one.
-    if (this.signAnswers && !options.serverIdentity.selector) {
+    // Since 1.2 every answer is signed, and without a selector no one could check one.
+    if (!options.serverIdentity.selector) {
       throw new BTPErrorException({
         code: 'INVALID_CONFIG',
         message:
-          'signAnswers needs serverIdentity.selector: the selector the key is published under',
+          'serverIdentity.selector is required: the selector the key is published under, which signs every answer',
       });
     }
     this.middlewareManager = new MiddlewareManager(options.middlewarePath);
@@ -1992,14 +1990,23 @@ export class BtpsServer {
       return;
     }
 
-    if (!this.signAnswers) {
-      this.writeAnswer(socket, artifact, action);
+    // Since 1.2, every answer is signed as this server, after its reqId is set. A key held here
+    // signs at once, so the answer goes out now, as an unsigned one did.
+    if (!('signer' in this.serverIdentity)) {
+      const key = this.serverIdentity;
+      this.writeAnswer(
+        socket,
+        artifact.signature
+          ? artifact
+          : this.signedWith(artifact, (unsigned) => signBtpPayload(unsigned, key)),
+        action,
+      );
       return;
     }
-    // Signed as this server, after its reqId is set. Signing may take time (a KMS), so each
-    // answer on a connection goes out after every earlier one, and so does any close it asks
-    // for: a later answer that ends the connection never drops an earlier one still signing.
-    // An answer that fails is reported, and the ones after it still go out.
+    // A Signer may take time (a KMS), so each answer on a connection goes out after every
+    // earlier one, and so does any close it asks for: a later answer that ends the connection
+    // never drops an earlier one still signing. An answer that fails is reported, and the ones
+    // after it still go out.
     const earlier = this.answersOnSocket.get(socket) ?? Promise.resolve();
     const answer = earlier
       .then(async () => {
@@ -2018,20 +2025,37 @@ export class BtpsServer {
    * when signing fails, which the failure reports to onError.
    */
   private async signAnswer(artifact: BTPServerResponse): Promise<BTPServerResponse> {
-    const unsigned: BTPServerResponse = {
+    if (!('signer' in this.serverIdentity)) {
+      const key = this.serverIdentity;
+      return this.signedWith(artifact, (unsigned) => signBtpPayload(unsigned, key));
+    }
+    const { signer } = this.serverIdentity;
+    const unsigned = this.toBeSigned(artifact);
+    try {
+      return { ...unsigned, signature: await signBtpPayloadWithSigner(unsigned, signer) };
+    } catch (error) {
+      this.onError?.(transformToBTPErrorException(error));
+      return artifact;
+    }
+  }
+
+  /** `artifact` as this server signs it: by it, under its own selector. */
+  private toBeSigned(artifact: BTPServerResponse): BTPServerResponse {
+    return {
       ...artifact,
       signedBy: this.serverIdentity.identity,
       selector: this.serverIdentity.selector,
     };
+  }
+
+  /** `artifact` signed at once with `sign`; unsigned when signing fails, which is reported to onError. */
+  private signedWith(
+    artifact: BTPServerResponse,
+    sign: (unsigned: BTPServerResponse) => BTPServerResponse['signature'],
+  ): BTPServerResponse {
+    const unsigned = this.toBeSigned(artifact);
     try {
-      const signature =
-        'signer' in this.serverIdentity
-          ? await signBtpPayloadWithSigner(unsigned, this.serverIdentity.signer)
-          : signBtpPayload(unsigned, {
-              publicKey: this.serverIdentity.publicKey,
-              privateKey: this.serverIdentity.privateKey,
-            });
-      return { ...unsigned, signature };
+      return { ...unsigned, signature: sign(unsigned) };
     } catch (error) {
       this.onError?.(transformToBTPErrorException(error));
       return artifact;

@@ -20,8 +20,11 @@ import { BtpServerResDocsSchema } from '@core/server/schemas/responseSchema.js';
 import { BTP_ERROR_UNKNOWN, BTP_ERROR_VALIDATION } from '@core/error/index.js';
 import type { BTPServerResDocs, BTPServerResponse } from '@core/server/types.js';
 import type { BTPErrorException } from '@core/error/index.js';
+import { getBTPKeyPair } from '@core/crypto/index.js';
 
 const issuedAt = new Date().toISOString();
+// Since 1.2 every answer is signed: a key that signs, so none of these answers fails to.
+const keys = getBTPKeyPair();
 
 /** A socket that keeps what the server writes to it. */
 const recordingSocket = () => {
@@ -45,7 +48,7 @@ describe("a provider's answer", () => {
     vi.spyOn(tls, 'createServer').mockReturnValue(new EventEmitter() as unknown as tls.Server);
     onError = vi.fn<(error: BTPErrorException) => void>();
     server = new BtpsServer({
-      serverIdentity: { identity: 'host$example.com', publicKey: 'pub', privateKey: 'priv' },
+      serverIdentity: { identity: 'host$example.com', ...keys, selector: 'btps1' },
       trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
       tlsOptions: { key: 'test-key', cert: 'test-cert' },
       onError,

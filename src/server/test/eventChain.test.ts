@@ -202,7 +202,7 @@ describe('a server', () => {
   /** Runs a biller's withdrawn through a server's pipeline: the error it sent the sender. */
   const sentFor = async (middleware: MiddlewareDefinition[]) => {
     const btps = new BtpsServer({
-      serverIdentity: { identity: 'host$vendor.example', publicKey: 'pub', privateKey: 'priv' },
+      serverIdentity: { identity: 'host$vendor.example', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
       trustStore: new KnownStore(),
       tlsOptions: { key: 'test-key', cert: 'test-cert' },
     });

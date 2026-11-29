@@ -44,7 +44,7 @@ class DummyTrustStore extends AbstractTrustStore<BTPTrustRecord> {
 
 const serverOptions = (trustStore: DummyTrustStore): BtpsServerOptions => ({
   trustStore,
-  serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test' },
+  serverIdentity: { identity: 'test', publicKey: 'test', privateKey: 'test', selector: 'btps1' },
   tlsOptions: { key: 'test-key', cert: 'test-cert' },
 });
 

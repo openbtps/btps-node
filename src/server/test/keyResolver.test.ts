@@ -82,7 +82,7 @@ describe('finding keys', () => {
 
   const serverWith = (more: object = {}) => {
     const options: BtpsServerOptions = {
-      serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv' },
+      serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
       trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
       tlsOptions: { key: 'test-key', cert: 'test-cert' },
       ...more,
@@ -330,7 +330,7 @@ describe('the default key resolver', () => {
     const serverWith = (more: object = {}) => {
       vi.spyOn(tls, 'createServer').mockReturnValue(new EventEmitter() as unknown as tls.Server);
       return new BtpsServer({
-        serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv' },
+        serverIdentity: { identity: 'host$client.example', publicKey: 'pub', privateKey: 'priv', selector: 'btps1' },
         trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
         tlsOptions: { key: 'test-key', cert: 'test-cert' },
         ...more,

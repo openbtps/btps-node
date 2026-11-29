@@ -47,7 +47,7 @@ vi.mocked(resolveTxt).mockImplementation(async (name: string) => {
 
 vi.spyOn(tls, 'createServer').mockImplementation(() => net.createServer() as tls.Server);
 const server = new BtpsServer({
-  serverIdentity: { identity: 'admin$other.test', ...saasKeys },
+  serverIdentity: { identity: 'admin$other.test', ...saasKeys, selector: 'btps1' },
   trustStore: new JsonTrustStore({ connection: `/tmp/btps-attested-${process.pid}.json` }),
   tlsOptions: { key: 'test-key', cert: 'test-cert' },
 });

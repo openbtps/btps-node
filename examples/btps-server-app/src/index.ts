@@ -58,6 +58,7 @@ const BTPsServer = BtpsServerSingletonFactory.create({
     identity: 'hr$ebilladdress.com',
     publicKey: readFileSync(process.cwd() + '/keys/hr/hr-public.pem').toString('utf8'),
     privateKey: readFileSync(process.cwd() + '/keys/hr/hr-private.pem').toString('utf8'),
+    selector: 'btps1',
   },
 });
 
