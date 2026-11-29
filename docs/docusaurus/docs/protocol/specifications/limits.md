@@ -603,8 +603,9 @@ within its default 5 MB where it is known to use it.
 **The sender's memory.** Since 1.2, `BtpsClient`, and so `BtpsTransporter`,
 does not make an artifact's line into one string to send it. It writes the
 same line, `JSON.stringify(artifact)` and a newline, in pieces of about
-1 MiB, and waits while the connection's buffer is full. A connection's lines are written one
-after another, so two artifacts sent at once never interleave. Measured with
+1 MiB, and waits while the connection's buffer is full. A connection's lines
+are written one after another, so two artifacts sent at once never
+interleave. Measured with
 a 50 MB encrypted agreement (six PDFs, 28 MB of files): one send took about
 21 MB of extra memory in the sending process, where writing it as one string
 took about 164 MB, and two sent at once on one connection about 22 MB. The
