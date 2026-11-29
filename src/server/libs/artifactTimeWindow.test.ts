@@ -32,7 +32,9 @@ describe('resolveMaxArtifactAgeSeconds', () => {
     expect(resolveMaxArtifactAgeSeconds(1200)).toBe(1200);
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('maxArtifactAgeSeconds is deprecated and may not work in a future release'),
+      expect.stringContaining(
+        'maxArtifactAgeSeconds is deprecated and may not work in a future release',
+      ),
     );
   });
 
