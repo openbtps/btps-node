@@ -7,7 +7,7 @@
 
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BtpsLineFramer } from './BtpsLineFramer.js';
 import { lineFramerStream } from './lineFramerStream.js';
 import type { BTPLineFramer } from './types.js';
@@ -123,5 +123,73 @@ describe('lineFramerStream', () => {
     expect(lines).toEqual(['first']);
     expect(onRefused).toHaveBeenCalledOnce();
     expect(admit).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the pace a line must arrive at', () => {
+    afterEach(() => vi.useRealTimers());
+    const paced = (onTooSlow: () => void) => {
+      const stream = lineFramerStream(BtpsLineFramer.utf8(), {
+        admit: () => true,
+        pace: { graceMs: 1000, minBytesPerSecond: 1000, onTooSlow },
+      });
+      const lines: string[] = [];
+      stream.on('data', (line: string) => lines.push(line));
+      return { stream, lines };
+    };
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('cuts off a line that trickles in slower than its pace, once, and takes nothing more of it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const onTooSlow = vi.fn();
+      const { stream, lines } = paced(onTooSlow);
+      stream.write(Buffer.from('{"a"'));
+      await vi.advanceTimersByTimeAsync(900);
+      expect(onTooSlow).not.toHaveBeenCalled();
+      // Its grace and its 4 bytes' worth: 1004 ms.
+      await vi.advanceTimersByTimeAsync(200);
+      expect(onTooSlow).toHaveBeenCalledOnce();
+      stream.write(Buffer.from(':1}\n'));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(lines).toEqual([]);
+      expect(onTooSlow).toHaveBeenCalledOnce();
+    });
+
+    it('lets a line that keeps its pace take as long as its size needs', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const onTooSlow = vi.fn();
+      const { stream, lines } = paced(onTooSlow);
+      // 2000 bytes a second for 3 seconds: well past the grace, never past the pace.
+      for (let second = 0; second < 3; second++) {
+        stream.write(Buffer.from('x'.repeat(2000)));
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      stream.write(Buffer.from('\n'));
+      await settle();
+      expect(onTooSlow).not.toHaveBeenCalled();
+      expect(lines).toHaveLength(1);
+    });
+
+    it('never counts a line that arrives whole, nor one waiting to be let in', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const onTooSlow = vi.fn();
+      const { stream, lines } = paced(onTooSlow);
+      stream.write(Buffer.from('{"a":1}\n'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(onTooSlow).not.toHaveBeenCalled();
+      expect(lines).toEqual(['{"a":1}']);
+    });
+
+    it('starts the clock again while it is this side that is not reading', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const onTooSlow = vi.fn();
+      const { stream } = paced(onTooSlow);
+      stream.write(Buffer.from('{"a"'));
+      stream.pause();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onTooSlow).not.toHaveBeenCalled();
+      stream.resume();
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(onTooSlow).toHaveBeenCalledOnce();
+    });
   });
 });

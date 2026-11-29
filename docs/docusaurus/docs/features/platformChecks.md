@@ -109,6 +109,8 @@ return res.sendError(new BTPErrorException(BTP_ERROR_RATE_LIMITER, { meta: { ret
 | `maxInFlightPerConnection`   | 32                 | requests one connection may have handled at once; a request is in flight until its answer is written, signed or not |
 | `maxArtifactsInFlight`       | 2 (since 1.2)      | artifacts the whole server reads and handles at once, over every connection; a place is held until it is answered   |
 | `maxArtifactsWaiting`        | 100 (since 1.2)    | artifacts waiting for a place, unread; the next is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503)               |
+| `artifactReadGraceMs`        | 30,000 (since 1.2) | how long an artifact with a place may take, in ms, before its pace counts                                           |
+| `minArtifactBytesPerSecond`  | 65,536 (since 1.2) | the slowest an artifact with a place may then arrive; slower is answered `BTP_ERROR_SOCKET_TIMEOUT` (408)           |
 | `maxConsecutiveInvalidLines` | 10 (since 1.2)     | unreadable lines in a row on one connection: the last is answered, with `status.closing`, and the connection ends   |
 | `connectionTimeoutMs`        | 30,000             | how long a connection with nothing in flight stays open                                                             |
 | `retiredKeyGraceSeconds`     | 86,400 (since 1.2) | how long a key its identity rotated away from as planned still signs ([Key rotation](./keyRotation.md))             |

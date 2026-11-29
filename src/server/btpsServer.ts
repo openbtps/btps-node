@@ -136,6 +136,7 @@ import {
   type BTPArrivalLeave,
   type BtpsArrivalGate,
 } from './libs/arrivalGate.js';
+import { resolveReadPace } from './libs/readPace.js';
 import {
   attachmentLimitProblem,
   resolveAttachmentLimits,
@@ -206,6 +207,8 @@ export class BtpsServer {
   private readonly maxInFlightPerConnection: number;
   /** Since 1.2: places for artifacts across every connection (`maxArtifactsInFlight`). */
   private readonly arrivals: BtpsArrivalGate;
+  /** Since 1.2: how fast an artifact with a place must arrive (`minArtifactBytesPerSecond`). */
+  private readonly readPace: { graceMs: number; minBytesPerSecond: number };
   /** Since 1.2: how many attachments a document this server reads may carry, by type. */
   private readonly attachmentLimits: BTPResolvedAttachmentLimits;
   private readonly maxConsecutiveInvalidLines: number;
@@ -248,6 +251,7 @@ export class BtpsServer {
       options.maxInFlightPerConnection,
     );
     this.arrivals = resolveArrivalGate(options.maxArtifactsInFlight, options.maxArtifactsWaiting);
+    this.readPace = resolveReadPace(options.artifactReadGraceMs, options.minArtifactBytesPerSecond);
     this.attachmentLimits = resolveAttachmentLimits(options.maxAttachments, 'receive');
     this.maxConsecutiveInvalidLines = resolveMaxConsecutiveInvalidLines(
       options.maxConsecutiveInvalidLines,
@@ -443,6 +447,22 @@ export class BtpsServer {
       // connection closing is refused too, with no one left to answer.
       onRefused: () => {
         if (!socket.destroyed) endWith(new BTPErrorException(BTP_ERROR_TEMPORARILY_UNAVAILABLE));
+      },
+      // An artifact arriving slower than the server takes is cut off, and its place, the last
+      // taken, freed: a peer cannot hold one by sending a byte at a time. Nothing more is waited for.
+      pace: {
+        ...this.readPace,
+        onTooSlow: () => {
+          places.pop()?.();
+          const error = new BTPErrorException(BTP_ERROR_SOCKET_TIMEOUT, {
+            cause: `the artifact arrived slower than ${this.readPace.minBytesPerSecond} bytes a second`,
+            meta: { remoteAddress: socket.remoteAddress },
+          });
+          const { reqCtx, resCtx } = createContexts();
+          const errorReq = reqCtx as BTPRequestCtx<'before', 'onError'>;
+          errorReq.error = error;
+          this.handleOnSocketError(error, { req: errorReq, res: resCtx }, 'destroy');
+        },
       },
     });
     socket.pipe(stream);
