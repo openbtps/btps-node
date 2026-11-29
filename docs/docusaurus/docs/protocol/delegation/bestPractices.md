@@ -309,7 +309,7 @@ _btps.host.saas.com. 300 IN TXT "v=1.2.0;u=btps.saas.com:3443;s=btps1"
 The settings that bear on delegation are the server's own (`BtpsServerOptions`):
 
 - `keyResolver`: where keys come from, and their cache
-- `maxArtifactAgeSeconds`: how far a signed artifact's `issuedAt` may be from the server's clock (300 by default)
+- `maxArtifactAgeSeconds`: deprecated since 1.2, how far a signed artifact's `issuedAt` may be from the server's clock (300 by default). It still works, with a warning; remove it, and 300 seconds applies, as it will at every server
 - `keyChainCacheSeconds` (since 1.2): how long others may keep your own identities' key chains (300 by default, at most 3600)
 
 How long a key rotated away as planned still signs is not a server setting: its owner gives it in the rotation record (`oldKeyValidSeconds`, a day by default). See [Who decides](../../features/keyRotation.md#who-decides).

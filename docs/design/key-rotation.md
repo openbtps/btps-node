@@ -109,7 +109,7 @@ A planned rotation gives the old key a grace, counted from `at`: its rotation's 
 
 - DNS TTL and resolver caches;
 - `keyResolver` and chain caches;
-- `maxArtifactAgeSeconds` (300 s);
+- `maxArtifactAgeSeconds` (300 s). (Amended 2026-11-29: the option is deprecated since 1.2. A sender's clock has to be within the same window at every server, so every server will take 300 s; elsewhere in this design, `maxArtifactAgeSeconds` means that window);
 - the sender's retries.
 
 **Immediate expiry has no grace.**

@@ -1451,7 +1451,7 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 
 | Export                             | Value                                       | What it is                                                                                                                                                                  |
 | ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                                     |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets the deprecated `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                      |
 | `BTPS_DNS_HOST_NAME_SPACE`         | `'_btps.host'`                              | The DNS name a domain's host record is published under: `_btps.host.<domain>`                                                                                               |
 | `BTPS_DNS_IDENTITY_NAME_SPACE`     | `'_btps.identity'`                          | The DNS name an identity's key is published under: `<selector>._btps.identity.<account>.<domain>`                                                                           |
 | `CURRENCY_CODES`                   | ISO 4217 codes                              | Every currency code a money field takes (`CurrencyCode`)                                                                                                                    |
@@ -1487,25 +1487,26 @@ export default () => createDefaultMiddleware();
 
 ### Server defaults and minimums
 
-Each is the value a `BtpsServerOptions` setting takes when it is not set, or the lowest it may be set to. Since 1.2, the key rotation times are here too: a key owner's defaults and the most it may give ([Who decides](../features/keyRotation.md#who-decides)).
+Each is the value a `BtpsServerOptions` setting takes when it is not set, or the lowest it may be set to. Since 1.2, the values the protocol fixes for every server are here too, with no setting ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)), and so are the key rotation times: a key owner's defaults and the most it may give ([Who decides](../features/keyRotation.md#who-decides)).
 
-| Constant                                | Value    | Setting                                                                                                            |
-| --------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| `DEFAULT_MAX_ARTIFACT_SIZE_KB`          | `65536`  | Since 1.2: `maxArtifactSizeKb` default: 64 MB (5 MB in 1.1)                                                        |
-| `MIN_MAX_ARTIFACT_SIZE_KB`              | `65536`  | Since 1.2: `maxArtifactSizeKb` minimum: 64 MB, what every server takes (1 MB in 1.1)                               |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`      | `300`    | `maxArtifactAgeSeconds` default: 5 minutes                                                                         |
-| `MIN_MAX_ARTIFACT_AGE_SECONDS`          | `60`     | `maxArtifactAgeSeconds` minimum: 1 minute                                                                          |
-| `DEFAULT_CONNECTION_TIMEOUT_MS`         | `30000`  | `connectionTimeoutMs` default: 30 seconds                                                                          |
-| `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION`  | `32`     | `maxInFlightPerConnection` default                                                                                 |
-| `MIN_MAX_IN_FLIGHT_PER_CONNECTION`      | `1`      | `maxInFlightPerConnection` minimum: one request at a time                                                          |
-| `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`       | `2`      | Since 1.2: `maxArtifactsInFlight` default                                                                          |
-| `DEFAULT_MAX_ARTIFACTS_WAITING`         | `100`    | Since 1.2: `maxArtifactsWaiting` default                                                                           |
-| `DEFAULT_ARTIFACT_READ_GRACE_MS`        | `30000`  | Since 1.2: `artifactReadGraceMs` default: 30 seconds                                                               |
-| `DEFAULT_MIN_ARTIFACT_BYTES_PER_SECOND` | `65536`  | Since 1.2: `minArtifactBytesPerSecond` default: 64 KB a second                                                     |
-| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`     | `86400`  | Since 1.2: a rotation's `oldKeyValidSeconds` when it gives none: 1 day                                             |
-| `MAX_OLD_KEY_VALID_SECONDS`             | `604800` | Since 1.2: the most a rotation's `oldKeyValidSeconds` may be: 7 days                                               |
-| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS`   | `300`    | Since 1.2: `keyChainCacheSeconds` default, and how long a chain is kept when its answer gives no `maxCacheSeconds` |
-| `MAX_KEY_CHAIN_CACHE_SECONDS`           | `3600`   | Since 1.2: `keyChainCacheSeconds` and `maxCacheSeconds` maximum: 1 hour                                            |
+| Constant                               | Value    | Setting                                                                                                            |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `DEFAULT_MAX_ARTIFACT_SIZE_KB`         | `65536`  | Since 1.2: `maxArtifactSizeKb` default: 64 MB (5 MB in 1.1)                                                        |
+| `MIN_MAX_ARTIFACT_SIZE_KB`             | `65536`  | Since 1.2: `maxArtifactSizeKb` minimum: 64 MB, what every server takes (1 MB in 1.1)                               |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`     | `300`    | `maxArtifactAgeSeconds` default: 5 minutes, the window every server will take (the option is deprecated since 1.2) |
+| `MIN_MAX_ARTIFACT_AGE_SECONDS`         | `60`     | `maxArtifactAgeSeconds` minimum: 1 minute                                                                          |
+| `DEFAULT_CONNECTION_TIMEOUT_MS`        | `30000`  | `connectionTimeoutMs` default: 30 seconds                                                                          |
+| `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION` | `32`     | `maxInFlightPerConnection` default                                                                                 |
+| `MIN_MAX_IN_FLIGHT_PER_CONNECTION`     | `1`      | `maxInFlightPerConnection` minimum: one request at a time                                                          |
+| `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`      | `2`      | Since 1.2: `maxArtifactsInFlight` default                                                                          |
+| `DEFAULT_MAX_ARTIFACTS_WAITING`        | `100`    | Since 1.2: `maxArtifactsWaiting` default                                                                           |
+| `ARTIFACT_READ_GRACE_MS`               | `30000`  | Since 1.2, fixed by the protocol: how long an artifact with a place may take before its pace counts: 30 seconds    |
+| `MIN_ARTIFACT_BYTES_PER_SECOND`        | `65536`  | Since 1.2, fixed by the protocol: the slowest an artifact with a place may then arrive: 64 KB a second             |
+| `MAX_CONSECUTIVE_INVALID_LINES`        | `10`     | Since 1.2, fixed by the protocol: unreadable lines in a row before a connection is answered and ended              |
+| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`    | `86400`  | Since 1.2: a rotation's `oldKeyValidSeconds` when it gives none: 1 day                                             |
+| `MAX_OLD_KEY_VALID_SECONDS`            | `604800` | Since 1.2: the most a rotation's `oldKeyValidSeconds` may be: 7 days                                               |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS`  | `300`    | Since 1.2: `keyChainCacheSeconds` default, and how long a chain is kept when its answer gives no `maxCacheSeconds` |
+| `MAX_KEY_CHAIN_CACHE_SECONDS`          | `3600`   | Since 1.2: `keyChainCacheSeconds` and `maxCacheSeconds` maximum: 1 hour                                            |
 
 Every server setting and field limit: [Limits](../protocol/specifications/limits.md).
 
@@ -2828,7 +2829,7 @@ const BTP_ERROR_ARTIFACT_TIME_WINDOW: BTPError;
 ```
 
 **Description:**
-Error constant for a signed artifact whose `issuedAt` is outside the receiving server's time window (`maxArtifactAgeSeconds`, see [BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)). The server sends it with its window appended to the message and keeps the connection open. A genuine sender signs the artifact again, with a new `issuedAt`.
+Error constant for a signed artifact whose `issuedAt` is outside the receiving server's time window (300 seconds, or the deprecated `maxArtifactAgeSeconds` where a server still sets it, see [BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)). The server sends it with its window appended to the message and keeps the connection open. A genuine sender signs the artifact again, with a new `issuedAt`.
 
 **Properties:**
 

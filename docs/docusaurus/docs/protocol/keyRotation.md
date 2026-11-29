@@ -102,7 +102,7 @@ A key you no longer hold cannot sign its own rotation. The new key alone signs a
 
 Verifying never needs a private key; opening a document does, and one key both signs and is encrypted to. A signed artifact is never changed, so before deleting an old private key:
 
-1. wait until nothing more is encrypted to it: the DNS time-to-live of its record, caches, `maxArtifactAgeSeconds` and retries;
+1. wait until nothing more is encrypted to it: the DNS time-to-live of its record, caches, the 300-second `issuedAt` window and retries;
 2. give each stored document encrypted to it a **side-car**, the content key wrapped to the new key (`wrapContentKeyFor`), kept beside it, outside its signature;
 3. confirm every side-car opens its document with the new key (`contentKeyOpens`), and only then delete the old private key.
 

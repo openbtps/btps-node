@@ -1008,12 +1008,22 @@ verifierServesSender, verifierIsOperator }` and refuses nothing. Only one who
 - Every list 1.2 adds to an artifact is refused when too long before its
   entries are read.
 - A server with `signAnswers` signs no more answers than a connection has
-  lines in flight, and ends a connection after `maxConsecutiveInvalidLines`
-  unreadable lines in a row (default 10).
+  lines in flight, and ends a connection after 10 unreadable lines in a row
+  (`MAX_CONSECUTIVE_INVALID_LINES`, from `@btps/sdk/server/core`). The
+  protocol fixes it, the same at every server; it is not an option.
 - `BtpsAuthentication` errors carry no refresh token or registration code.
 - An error thrown, or passed on as caught, reaches the sender only as a BTPS
   constant, else as the generic 500; a platform's own plain answer sent with
   `res.sendError` goes as given.
+
+### Deprecated
+
+- `maxArtifactAgeSeconds`, the `issuedAt` window a 1.1 server sets. A
+  sender's clock has to be within the same window at every server, so a
+  future release may not honour it, and every server will take 300 seconds.
+  It still works as in 1.1, and setting it logs a warning. Remove it; 300
+  seconds applies. `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` and
+  `MIN_MAX_ARTIFACT_AGE_SECONDS` stay exported.
 
 ### Upgrading from 1.1
 
@@ -1045,6 +1055,8 @@ without `permissions` is a 1.1 trust, checked as 1.1 checks it. In short:
   (`keyChain`, `getKeyChain`), with the provider's rules: remove an expired
   key's DNS record at once, re-publish unchanged keys under a new `s=`, and
   delete an old private key only once its side-cars open.
+- **`maxArtifactAgeSeconds` is deprecated:** remove it, and 300 seconds
+  applies.
 
 The steps, in a safe order with rollback at each, the code, and the order to
 adopt each feature in: [Migrating from 1.1 to 1.2](https://www.openbtps.org/docs/next/whats-new/1-2/migration).

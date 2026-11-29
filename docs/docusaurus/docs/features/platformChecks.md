@@ -102,19 +102,18 @@ return res.sendError(new BTPErrorException(BTP_ERROR_RATE_LIMITER, { meta: { ret
 
 ## The server's own limits
 
-| Option                       | Default            | What it bounds                                                                                                      |
-| ---------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `maxArtifactSizeKb`          | 65,536 (64 MB)     | one artifact's size, before it is read in full                                                                      |
-| `maxArtifactAgeSeconds`      | 300                | how far `issuedAt` may be from the server's clock                                                                   |
-| `maxInFlightPerConnection`   | 32                 | requests one connection may have handled at once; a request is in flight until its answer is written, signed or not |
-| `maxArtifactsInFlight`       | 2 (since 1.2)      | artifacts the whole server reads and handles at once, over every connection; a place is held until it is answered   |
-| `maxArtifactsWaiting`        | 100 (since 1.2)    | artifacts waiting for a place, unread; the next is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503)               |
-| `artifactReadGraceMs`        | 30,000 (since 1.2) | how long an artifact with a place may take, in ms, before its pace counts                                           |
-| `minArtifactBytesPerSecond`  | 65,536 (since 1.2) | the slowest an artifact with a place may then arrive; slower is answered `BTP_ERROR_SOCKET_TIMEOUT` (408)           |
-| `maxConsecutiveInvalidLines` | 10 (since 1.2)     | unreadable lines in a row on one connection: the last is answered, with `status.closing`, and the connection ends   |
-| `connectionTimeoutMs`        | 30,000             | how long a connection with nothing in flight stays open                                                             |
-| `keyChainCacheSeconds`       | 300 (since 1.2)    | how long others may keep your own identities' key chains, 0 to 3,600 ([Who decides](./keyRotation.md#who-decides))  |
-| `maxAttachments`             | 20 (since 1.2)     | attachments in an unencrypted `1.2.0` document, by type, 20 to 1,000; an encrypted one is counted when opened       |
+| Option                     | Default         | What it bounds                                                                                                                           |
+| -------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxArtifactSizeKb`        | 65,536 (64 MB)  | one artifact's size, before it is read in full                                                                                           |
+| `maxArtifactAgeSeconds`    | 300             | deprecated since 1.2: how far `issuedAt` may be from the server's clock. Still works, with a warning; remove it, and 300 seconds applies |
+| `maxInFlightPerConnection` | 32              | requests one connection may have handled at once; a request is in flight until its answer is written, signed or not                      |
+| `maxArtifactsInFlight`     | 2 (since 1.2)   | artifacts the whole server reads and handles at once, over every connection; a place is held until it is answered                        |
+| `maxArtifactsWaiting`      | 100 (since 1.2) | artifacts waiting for a place, unread; the next is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503)                                    |
+| `connectionTimeoutMs`      | 30,000          | how long a connection with nothing in flight stays open                                                                                  |
+| `keyChainCacheSeconds`     | 300 (since 1.2) | how long others may keep your own identities' key chains, 0 to 3,600 ([Who decides](./keyRotation.md#who-decides))                       |
+| `maxAttachments`           | 20 (since 1.2)  | attachments in an unencrypted `1.2.0` document, by type, 20 to 1,000; an encrypted one is counted when opened                            |
+
+Since 1.2, what a sender has to rely on is fixed by the protocol, the same at every server, and is not an option: an artifact with a place has 30 seconds, then must arrive at 64 KB a second or more, or it is answered `BTP_ERROR_SOCKET_TIMEOUT` (408); after 10 unreadable lines in a row the last is answered, with `status.closing`, and the connection ends. See [Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol).
 
 A line is checked against the schema of the kind of artifact it is taken for, and nothing else, and every list is refused cheaply when it is too long, before its signature is checked. See [Limits](../protocol/specifications/limits.md).
 
