@@ -13,12 +13,14 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import tls from 'tls';
 import { PemSigner } from '../../src/core/crypto/index.js';
+import { MAX_CONSECUTIVE_INVALID_LINES } from '../../src/server/libs/inFlightLimit.js';
 import { newKeys, senderTls, startProvider, type Provider } from '../e2e/harness.js';
 
 vi.mock('dns/promises', async () => (await import('../e2e/zone.js')).dnsModule);
 
 const IN_FLIGHT = 4;
-const INVALID_IN_A_ROW = 5;
+// Fixed by the protocol: every server ends a connection after this many unreadable lines.
+const INVALID_IN_A_ROW = MAX_CONSECUTIVE_INVALID_LINES;
 const JUNK = 500;
 const SIGNING_MS = 5;
 
@@ -45,7 +47,6 @@ describe('a sender that writes only lines a server cannot read', () => {
           },
         },
         maxInFlightPerConnection: IN_FLIGHT,
-        maxConsecutiveInvalidLines: INVALID_IN_A_ROW,
       },
     });
   });

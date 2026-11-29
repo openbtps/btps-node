@@ -127,7 +127,7 @@ import {
 } from './libs/artifactTimeWindow.js';
 import { resolveConnectionTimeoutMs } from './libs/connectionTimeout.js';
 import {
-  resolveMaxConsecutiveInvalidLines,
+  MAX_CONSECUTIVE_INVALID_LINES,
   resolveMaxInFlightPerConnection,
 } from './libs/inFlightLimit.js';
 import {
@@ -135,7 +135,7 @@ import {
   type BTPArrivalLeave,
   type BtpsArrivalGate,
 } from './libs/arrivalGate.js';
-import { resolveReadPace } from './libs/readPace.js';
+import { ARTIFACT_READ_GRACE_MS, MIN_ARTIFACT_BYTES_PER_SECOND } from './libs/readPace.js';
 import {
   attachmentLimitProblem,
   resolveAttachmentLimits,
@@ -206,11 +206,8 @@ export class BtpsServer {
   private readonly maxInFlightPerConnection: number;
   /** Since 1.2: places for artifacts across every connection (`maxArtifactsInFlight`). */
   private readonly arrivals: BtpsArrivalGate;
-  /** Since 1.2: how fast an artifact with a place must arrive (`minArtifactBytesPerSecond`). */
-  private readonly readPace: { graceMs: number; minBytesPerSecond: number };
   /** Since 1.2: how many attachments a document this server reads may carry, by type. */
   private readonly attachmentLimits: BTPResolvedAttachmentLimits;
-  private readonly maxConsecutiveInvalidLines: number;
   private readonly maxArtifactAgeSeconds: number;
   private readonly keyResolver?: BtpsKeyResolver;
   /** Since 1.2: how a sender's, a delegator's and an attestor's key is checked against its key chain. */
@@ -248,11 +245,7 @@ export class BtpsServer {
       options.maxInFlightPerConnection,
     );
     this.arrivals = resolveArrivalGate(options.maxArtifactsInFlight, options.maxArtifactsWaiting);
-    this.readPace = resolveReadPace(options.artifactReadGraceMs, options.minArtifactBytesPerSecond);
     this.attachmentLimits = resolveAttachmentLimits(options.maxAttachments, 'receive');
-    this.maxConsecutiveInvalidLines = resolveMaxConsecutiveInvalidLines(
-      options.maxConsecutiveInvalidLines,
-    );
     this.maxArtifactAgeSeconds = resolveMaxArtifactAgeSeconds(options.maxArtifactAgeSeconds);
     // Since 1.2: every arrival's keys are checked against their identity's key
     // chain, asked of its host as this server's identity, unless the resolver
@@ -446,11 +439,12 @@ export class BtpsServer {
       // An artifact arriving slower than the server takes is cut off, and its place, the last
       // taken, freed: a peer cannot hold one by sending a byte at a time. Nothing more is waited for.
       pace: {
-        ...this.readPace,
+        graceMs: ARTIFACT_READ_GRACE_MS,
+        minBytesPerSecond: MIN_ARTIFACT_BYTES_PER_SECOND,
         onTooSlow: () => {
           places.pop()?.();
           const error = new BTPErrorException(BTP_ERROR_SOCKET_TIMEOUT, {
-            cause: `the artifact arrived slower than ${this.readPace.minBytesPerSecond} bytes a second`,
+            cause: `the artifact arrived slower than ${MIN_ARTIFACT_BYTES_PER_SECOND} bytes a second`,
             meta: { remoteAddress: socket.remoteAddress },
           });
           const { reqCtx, resCtx } = createContexts();
@@ -583,7 +577,7 @@ export class BtpsServer {
         if (parseError || !data) {
           const errorToSend = parseError ?? BTP_ERROR_INVALID_JSON;
           invalidInARow++;
-          if (invalidInARow >= this.maxConsecutiveInvalidLines) {
+          if (invalidInARow >= MAX_CONSECUTIVE_INVALID_LINES) {
             return this.handleOnSocketError(
               new BTPErrorException(errorToSend),
               { req: parseReq as BTPRequestCtx<'before', 'onError'>, res: parseRes },

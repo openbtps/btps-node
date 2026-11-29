@@ -20,13 +20,11 @@ export {
 } from './keyChains.js';
 export {
   DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION,
+  MAX_CONSECUTIVE_INVALID_LINES,
   MIN_MAX_IN_FLIGHT_PER_CONNECTION,
 } from './inFlightLimit.js';
 export { DEFAULT_MAX_ARTIFACTS_IN_FLIGHT, DEFAULT_MAX_ARTIFACTS_WAITING } from './arrivalGate.js';
-export {
-  DEFAULT_ARTIFACT_READ_GRACE_MS,
-  DEFAULT_MIN_ARTIFACT_BYTES_PER_SECOND,
-} from './readPace.js';
+export { ARTIFACT_READ_GRACE_MS, MIN_ARTIFACT_BYTES_PER_SECOND } from './readPace.js';
 export * from './btpsFactory.js';
 export * from './btpsLightweightFactory.js';
 export * from './btpsRegistry.js';

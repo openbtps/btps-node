@@ -26,11 +26,14 @@ describe('resolveMaxArtifactAgeSeconds', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('uses any window from 60 seconds up as given, with no maximum', () => {
+  it('still uses any window from 60 seconds up as given, warning that the option is deprecated', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(resolveMaxArtifactAgeSeconds(60)).toBe(60);
     expect(resolveMaxArtifactAgeSeconds(1200)).toBe(1200);
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('maxArtifactAgeSeconds is deprecated and may not work in a future release'),
+    );
   });
 
   it('warns and uses the 60 second minimum for a smaller window', () => {
@@ -44,7 +47,8 @@ describe('resolveMaxArtifactAgeSeconds', () => {
     for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(resolveMaxArtifactAgeSeconds(value)).toBe(DEFAULT_MAX_ARTIFACT_AGE_SECONDS);
     }
-    expect(warn).toHaveBeenCalledTimes(4);
+    // Each: deprecated, then not a time.
+    expect(warn).toHaveBeenCalledTimes(8);
   });
 });
 

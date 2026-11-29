@@ -19,9 +19,14 @@ export const MIN_MAX_ARTIFACT_AGE_SECONDS = 60;
  * The time window a server uses, in seconds. A window it cannot use as given
  * never stops the server: it is warned about and replaced by the minimum
  * (when too small) or the default (when not a number of seconds at all).
+ * Since 1.2, setting it at all is deprecated, and warned about: a sender's
+ * clock has to be within the same window at every server.
  */
 export const resolveMaxArtifactAgeSeconds = (configured: number | undefined): number => {
   if (configured === undefined) return DEFAULT_MAX_ARTIFACT_AGE_SECONDS;
+  console.warn(
+    `[BtpsServer] maxArtifactAgeSeconds is deprecated and may not work in a future release, where every server takes ${DEFAULT_MAX_ARTIFACT_AGE_SECONDS} seconds`,
+  );
   if (!Number.isFinite(configured) || configured <= 0) {
     console.warn(
       `[BtpsServer] maxArtifactAgeSeconds ${configured} is not a usable time; using the default ${DEFAULT_MAX_ARTIFACT_AGE_SECONDS} seconds`,
