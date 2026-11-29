@@ -7,7 +7,7 @@
 
 import tls, { type TLSSocket } from 'tls';
 import { EventEmitter } from 'events';
-import { BtpsLineFramer, lineFramerStream } from '@core/framing/index.js';
+import { BtpsLineFramer, lineFramerStream, linePieces } from '@core/framing/index.js';
 import {
   getBtpAddressParts,
   getDnsIdentityParts,
@@ -78,6 +78,18 @@ type SocketResult =
   | { socket: TLSSocket; error: undefined }
   | { socket: undefined; error: BTPErrorException };
 
+/** Settles once `socket` can take more, or has closed: a write waiting for room never waits for ever. */
+const drainedOrClosed = (socket: TLSSocket): Promise<void> =>
+  new Promise((resolve) => {
+    const done = () => {
+      socket.off('drain', done);
+      socket.off('close', done);
+      resolve();
+    };
+    socket.once('drain', done);
+    socket.once('close', done);
+  });
+
 export class BtpsClient {
   protected socket?: TLSSocket;
   protected emitter: EventEmitter = new EventEmitter();
@@ -101,6 +113,8 @@ export class BtpsClient {
   >();
   /** The connection being made, which every send waiting for one shares. */
   protected connecting?: Promise<SocketResult>;
+  /** Each connection's lines being written, one after another: one line's pieces never fall between another's. */
+  protected writing = new WeakMap<TLSSocket, Promise<void>>();
   /** Lines being read: a connection that ends waits for them, so an answer that came first is not lost. */
   protected reading = new Set<Promise<void>>();
 
@@ -592,8 +606,34 @@ export class BtpsClient {
       return;
     }
 
-    // A write the socket cannot send at once is buffered by it, never written again.
-    this.socket?.write(JSON.stringify(artifact) + '\n');
+    const socket = this.socket;
+    if (!socket) return;
+    // Written after the lines before it on this connection, a piece at a time (writeLine). One that cannot be
+    // written is this send's error; the connection's own end answers every send written to it as before.
+    const written = (this.writing.get(socket) ?? Promise.resolve())
+      .then(() => this.writeLine(socket, artifact))
+      .catch((error: unknown) => {
+        this.processResolveOnError(
+          artifact.id,
+          transformToBTPErrorException(error),
+          resolveOnError,
+        );
+      });
+    this.writing.set(socket, written);
+  }
+
+  /**
+   * One artifact's line, `JSON.stringify(artifact) + '\n'`, written a piece at a time (linePieces), each waiting while
+   * the connection's buffer is full: an artifact carrying tens of megabytes is never made into one string, nor one
+   * buffer, to be sent. The bytes written are the same.
+   */
+  protected async writeLine(socket: TLSSocket, artifact: BTPArtifact): Promise<void> {
+    for (const piece of linePieces(artifact)) {
+      if (socket.destroyed || socket.writableEnded) {
+        throw new BTPErrorException(BTP_ERROR_CONNECTION_CLOSED, { cause: 'connection closed' });
+      }
+      if (!socket.write(piece)) await drainedOrClosed(socket);
+    }
   }
 
   /**

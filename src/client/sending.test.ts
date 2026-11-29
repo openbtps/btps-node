@@ -13,11 +13,13 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import net, { type AddressInfo, type Socket } from 'net';
 import tls from 'tls';
 import { Duplex } from 'stream';
-import { generateKeyPairSync } from 'crypto';
+import { generateKeyPairSync, randomBytes } from 'crypto';
 import { resolveTxt } from 'dns/promises';
 import { BtpsClient } from './btpsClient.js';
 import { KEY_CHAIN_REPLY_TIMEOUT_MS } from './libs/timeouts.js';
-import { signBtpPayload, verifySignature } from '../core/crypto/index.js';
+import { encryptBtpPayload, signBtpPayload, verifySignature } from '../core/crypto/index.js';
+import { BTP_LINE_PIECE_LENGTH } from '../core/framing/index.js';
+import { BTP_PROTOCOL_VERSION } from '../core/server/constants/index.js';
 import { pemToBase64 } from '../core/utils/index.js';
 import {
   BTP_ERROR_CONNECTION_CLOSED,
@@ -342,6 +344,68 @@ describe('a client sending over a real connection', () => {
     expect(socket).toBeUndefined();
     expect(error?.message).toBe('BtpsClient instance is destroyed');
     expect(client['socket']).toBeUndefined();
+  });
+});
+
+describe('a client sending a large artifact', () => {
+  /** An encrypted document of about 8 MB, as a platform sends one. */
+  const largeArtifact = (id: string) => {
+    const document = {
+      type: 'letter',
+      attachments: [{ content: randomBytes(6_000_000).toString('base64') }],
+    };
+    const { data, encryption } = encryptBtpPayload(document, bobKeys.publicKey);
+    return {
+      version: BTP_PROTOCOL_VERSION,
+      issuedAt: new Date().toISOString(),
+      id,
+      type: 'BTPS_DOC',
+      from: 'billing$vendor.com',
+      to: 'bob$saas.test',
+      selector: 'btps1',
+      signature: { algorithmHash: 'sha256', value: 'sig', fingerprint: 'fp' },
+      encryption,
+      document: data,
+    } as unknown as BTPArtifact;
+  };
+
+  it('writes exactly its JSON line, a piece at a time, never as one string', async () => {
+    const { tcp, lines } = await receiver(echo);
+    track(tcp);
+    const client = track(clientFor());
+    const writes: number[] = [];
+    const write = net.Socket.prototype.write;
+    vi.spyOn(net.Socket.prototype, 'write').mockImplementation(function (
+      this: net.Socket,
+      ...args: unknown[]
+    ) {
+      if (typeof args[0] === 'string') writes.push(args[0].length);
+      return (write as (...given: unknown[]) => boolean).apply(this, args);
+    });
+    const sent = largeArtifact('large');
+
+    const { response, error } = await client.send(sent);
+
+    expect(error).toBeUndefined();
+    expect(response?.reqId).toBe('large');
+    expect(lines[0]).toBe(JSON.stringify(sent));
+    expect(writes.length).toBeGreaterThan(7);
+    expect(Math.max(...writes)).toBeLessThanOrEqual(BTP_LINE_PIECE_LENGTH + 64);
+  });
+
+  it('writes two sent at once on one connection as two whole lines, one after the other', async () => {
+    const { tcp, lines, connections } = await receiver(echo);
+    track(tcp);
+    const client = track(clientFor());
+    const first = largeArtifact('first');
+    const second = largeArtifact('second');
+
+    const [one, two] = await Promise.all([client.send(first), client.send(second)]);
+
+    expect(one.response?.reqId).toBe('first');
+    expect(two.response?.reqId).toBe('second');
+    expect(connections).toHaveLength(1);
+    expect(lines).toEqual([JSON.stringify(first), JSON.stringify(second)]);
   });
 });
 

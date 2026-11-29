@@ -8,4 +8,5 @@
 export { BtpsLineFramer } from './BtpsLineFramer.js';
 export { lineFramerStream } from './lineFramerStream.js';
 export type { BTPLineFramerStreamOptions } from './lineFramerStream.js';
+export { linePieces, BTP_LINE_PIECE_LENGTH } from './linePieces.js';
 export * from './types.js';
