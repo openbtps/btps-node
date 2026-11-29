@@ -75,7 +75,7 @@ graph TD
 import { BtpsServer } from '@btps/sdk/server';
 
 const server = new BtpsServer({
-  serverIdentity: { identity: 'admin$yourdomain.com', publicKey, privateKey }, // the domain's operator
+  serverIdentity: { identity: 'admin$yourdomain.com', publicKey, privateKey, selector: 'btps1' }, // the domain's operator
   port: 3443,
   trustStore, // Instance of a TrustStore (see advancedUsages)
   middlewarePath: './btps.middleware.mjs',

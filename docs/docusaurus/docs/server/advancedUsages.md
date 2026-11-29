@@ -88,7 +88,7 @@ For advanced scenarios—such as multi-tenant SaaS, test orchestration, or runni
   const regions = ['us-east', 'eu-west', 'apac'];
   for (const region of regions) {
     const server = BtpsServerFactory.create({
-      serverIdentity: getOperatorForRegion(region), // { identity, publicKey, privateKey }
+      serverIdentity: getOperatorForRegion(region), // { identity, publicKey, privateKey, selector }
       port: 3443,
       trustStore: getTrustStoreForRegion(region),
       middlewarePath: `./middleware/btps.${region}.middleware.mjs`,
@@ -523,6 +523,7 @@ const server = new BtpsServer({
     identity: process.env.BTPS_OPERATOR, // the operator named by op= in your _btps.host record
     publicKey: process.env.BTPS_PUBLIC_KEY,
     privateKey: process.env.BTPS_PRIVATE_KEY, // or a signer over your KMS
+    selector: process.env.BTPS_SELECTOR, // the selector your key is published under
   },
   port: 3443,
   trustStore,

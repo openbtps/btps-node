@@ -377,7 +377,7 @@ client.on('error', (errInfo) => {
 
 ### 6.3 Requiring Your Provider's Signature
 
-Since 1.2, a device that talks only to its own provider can require every answer to be signed by it, so an answer from anyone else is refused. The provider runs its server with `signAnswers: true`, as its domain's operator, with the one key pair it publishes; the device pins that operator and selector:
+Since 1.2, a device that talks only to its own provider can require every answer to be signed by it, so an answer from anyone else is refused. Every 1.2 server signs every answer, as its domain's operator, with the one key pair it publishes, under its `serverIdentity.selector`; the device pins that operator and selector:
 
 ```js
 const client = new BtpsClient({

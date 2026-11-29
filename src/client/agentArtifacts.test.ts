@@ -45,7 +45,7 @@ const agent = new BtpsAgent({
 
 vi.spyOn(tls, 'createServer').mockImplementation(() => net.createServer() as tls.Server);
 const server = new BtpsServer({
-  serverIdentity: { identity: 'admin$saas.test', ...keys },
+  serverIdentity: { identity: 'admin$saas.test', ...keys, selector: 'btps1' },
   trustStore: new JsonTrustStore({ connection: `/tmp/btps-agent-artifacts-${process.pid}.json` }),
   tlsOptions: { key: 'test-key', cert: 'test-cert' },
 });

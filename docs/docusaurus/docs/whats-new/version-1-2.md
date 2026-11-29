@@ -34,7 +34,9 @@ Start with [Migrating from 1.1 to 1.2](./version-1-2-migration.md): what changes
 
 **[Withdrawing proposals](../features/withdrawingProposals.md).** A payer takes back an unanswered proposal (`paid`, `disputed`, …) and may propose again later, with the chain kept traceable.
 
-**[Devices](../features/devices.md).** A device's own key to its documents, signed answers it can require from its provider, sync between a user's devices, and each send's delivery.
+**[Devices](../features/devices.md).** A device's own key to its documents, sync between a user's devices, and each send's delivery.
+
+**[Every answer signed](../features/devices.md#signed-answers-and-a-device-that-requires-them).** A server signs every answer it gives, errors and refusals included, as its `serverIdentity` under its `selector`, which is now required. There is no option to turn it off, so every device can require its provider's signature (`requireSignedBy`), and a forged answer on the network path is refused. A 1.1 sender takes a signed answer as any other.
 
 **[Refresh tokens](../features/refreshTokens.md).** A token used twice revokes the device; a lost answer can be retried within a grace window; a racing refresh is told to wait; keys can be rotated with a proof.
 

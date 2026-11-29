@@ -7,9 +7,9 @@
 
 /*
  * BTPS 1.2: a device can require that every answer is signed by the signer
- * its provider's app expects. A server with `signAnswers` signs every answer,
- * errors included, as its own identity under its own selector, after the
- * answer's reqId is set.
+ * its provider's app expects. Every 1.2 server signs every answer, errors
+ * included, as its own identity under its own selector, after the answer's
+ * reqId is set.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,7 +59,6 @@ describe("a server's signed answers", () => {
     },
     trustStore: new JsonTrustStore({ connection: 'unused-trust-store.json' }),
     tlsOptions: { key: 'test-key', cert: 'test-cert' },
-    signAnswers: true,
     ...more,
   });
 
@@ -121,10 +120,12 @@ describe("a server's signed answers", () => {
     expect(signature && verifySignature(signed, signature, keys.publicKey).isValid).toBe(true);
   });
 
-  it('are left unsigned, as in 1.1, when the server does not sign answers', async () => {
-    const sent = await written(new BtpsServer(options({ signAnswers: false })), unsignedAnswer);
+  it('keep a signature the platform already gave an answer', async () => {
+    const own = { ...unsignedAnswer, signedBy: 'admin$saas.example', selector: 'btps1' };
+    const signature = signBtpPayload(own, keys);
+    const sent = await written(new BtpsServer(options()), { ...own, signature });
 
-    expect(sent.signature).toBeUndefined();
+    expect(sent.signature).toEqual(signature);
   });
 
   it('need the selector the key is published under', () => {
@@ -135,7 +136,12 @@ describe("a server's signed answers", () => {
       selector: 'btps1',
     };
 
-    expect(() => new BtpsServer(options({ serverIdentity: identity }))).toThrow(/selector/);
+    expect(
+      () =>
+        new BtpsServer(
+          options({ serverIdentity: identity as BtpsServerOptions['serverIdentity'] }),
+        ),
+    ).toThrow(/selector/);
   });
 
   it('go out in order, and a close waits for them, however long a signature takes', async () => {
@@ -177,9 +183,15 @@ describe("a server's signed answers", () => {
     expect(lines.map((line) => JSON.parse(line).reqId)).toEqual(['first', 'second']);
   });
 
-  it('still go out after one fails, which is reported', async () => {
+  it('still go out after one fails, which is reported, when a Signer signs them', async () => {
     const onError = vi.fn();
-    const server = new BtpsServer(options({ onError }));
+    const signer = new PemSigner({ publicKey: keys.publicKey, privateKey: keys.privateKey });
+    const server = new BtpsServer(
+      options({
+        onError,
+        serverIdentity: { identity: 'admin$saas.example', selector: 'btps1', signer },
+      }),
+    );
     const signAnswer = server['signAnswer'].bind(server);
     vi.spyOn(server as unknown as { signAnswer: typeof signAnswer }, 'signAnswer')
       .mockRejectedValueOnce(new Error('signing threw'))

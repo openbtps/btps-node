@@ -166,7 +166,7 @@ export async function startProvider(
   const inbox: BTPTransporterArtifact[] = [];
 
   const server = new BtpsServer({
-    // The operator: one key pair signs lookup answers and, with signAnswers, every answer.
+    // The operator: one key pair signs every answer, lookup answers included.
     serverIdentity: { identity: operator, ...operatorKeys, selector },
     trustStore,
     identityStore,

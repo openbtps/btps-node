@@ -41,27 +41,24 @@ export interface BtpsTlsOptions extends TlsOptions {
 
 export interface BtpsServerOptions {
   /**
-   * The server's own key, as a PEM key pair or a Signer holding it elsewhere (a KMS).
-   * `selector` (since 1.2) is the selector its key is published under; `signAnswers` needs it.
+   * The server's own key, as a PEM key pair or a Signer holding it elsewhere. `selector` (since
+   * 1.2, required) is the selector its key is published under. Since 1.2 the server signs every
+   * answer it gives, errors and identity-lookup answers included, with this key under this
+   * selector, so whoever it answers can tell the answer is the server's. Keep the key where
+   * signing is cheap: it signs once for every answer.
    */
   serverIdentity:
     | {
         identity: string;
         publicKey: string;
         privateKey: string;
-        selector?: string;
+        selector: string;
       }
     | {
         identity: string;
         signer: Signer;
-        selector?: string;
+        selector: string;
       };
-  /**
-   * Since 1.2: sign every answer, errors included, as `serverIdentity` under its `selector`, so a
-   * device that requires its server's signature (`requireSignedBy`) can read it. Off by default.
-   * `serverIdentity` is the domain's operator, which signs identity-lookup answers too: one key pair.
-   */
-  signAnswers?: boolean;
   /**
    * Since 1.2: finds every key this server checks a signature with (a sender's, a delegator's,
    * an attestor's), so a provider can cache them. Without it, each is looked up in DNS, as before.

@@ -34,7 +34,7 @@ const auth = new BtpsAuthentication({
 // Create BTPS server, as the domain's operator
 const server = new BtpsServer({
   port: 3443,
-  serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey },
+  serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey, selector: 'btps1' },
   trustStore,
   tlsOptions: { key, cert },
 });
@@ -1350,7 +1350,7 @@ describe('BTPS Authentication Integration', () => {
 
     server = new BtpsServer({
       port: 3444, // Use different port for testing
-      serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey },
+      serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey, selector: 'btps1' },
       trustStore,
       tlsOptions: { key, cert },
     });
