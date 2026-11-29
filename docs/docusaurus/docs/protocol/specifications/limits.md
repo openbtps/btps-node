@@ -146,14 +146,14 @@ deduction, contribution or leave, a leave `unit`, `rateUnit`, and
 
 Since 1.2, in a `1.2.0` artifact, a letter may carry its sender's `signatory`:
 
-| Field                                                   |                Limit |
-| ------------------------------------------------------- | -------------------: |
-| `signatory.name`, `signatory.title`                     |                  100 |
-| `signatory.visualSignature.text` (typed)                |                  100 |
-| `signatory.visualSignature.strokes` (drawn): strokes    |                   32 |
-| `signatory.visualSignature.strokes`: points a stroke    |                  512 |
-| `signatory.visualSignature.strokes`: points in all      |                2,048 |
-| `signatory.visualSignature.strokes`: a point's `x`, `y` | 0 to 1,000, 0 to 300 |
+| Field                                                       |                Limit |
+| ----------------------------------------------------------- | -------------------: |
+| `signatory.name`, `signatory.title`                         |                  100 |
+| `signatory.visualSignature.text` (typed)                    |                  100 |
+| `signatory.visualSignature.strokes` (drawn): strokes        |                   32 |
+| `signatory.visualSignature.strokes`: points a stroke        |                  512 |
+| `signatory.visualSignature.strokes`: points in all          |                2,048 |
+| `signatory.visualSignature.strokes`: a point's `x`, `y`     | 0 to 1,000, 0 to 300 |
 
 ### BoundView
 
@@ -161,31 +161,31 @@ Since 1.2, in a `1.2.0` artifact: a document's BoundView, `boundView`, on any
 document type. Each limit is described on its
 [BoundView](./boundview/overview.md) page.
 
-| What                                        |             Limit |
-| ------------------------------------------- | ----------------: |
-| a BoundView, as JSON                        |           384 KiB |
-| `page.width`                                |        1 to 2,000 |
-| `page.height`                               |       1 to 20,000 |
-| `page.breaks`                               |               100 |
-| elements                                    |             2,000 |
-| text, label and signature elements together |             1,000 |
-| a position or size                          | -20,000 to 20,000 |
-| a label's `text`                            |               500 |
-| a path's `d`                                |            20,000 |
-| all paths' `d` together                     |           100,000 |
-| a gradient's stops                          |                 8 |
-| fonts                                       |                 8 |
-| glyphs a font                               |               256 |
-| a glyph's `path`                            |             4,000 |
-| kerning pairs a font                        |             4,096 |
-| a font's `fallback`                         |           4 names |
-| images                                      |                 8 |
-| an image's `width`, `height`                |        1 to 1,024 |
-| pixels an image                             |           262,144 |
-| an image's `data` (base64)                  |           256 KiB |
-| a money format's `prefix`, `suffix`         |                 8 |
-| a groups format's `sizes`                   |           1 to 32 |
-| contrast tests on one BoundView             |        20,000,000 |
+| What                                                   |              Limit |
+| ------------------------------------------------------ | -----------------: |
+| a BoundView, as JSON                                   |            384 KiB |
+| `page.width`                                           |           1 to 2,000 |
+| `page.height`                                          |          1 to 20,000 |
+| `page.breaks`                                          |                100 |
+| elements                                               |              2,000 |
+| text, label and signature elements together            |              1,000 |
+| a position or size                                     | -20,000 to 20,000 |
+| a label's `text`                                       |                500 |
+| a path's `d`                                           |             20,000 |
+| all paths' `d` together                                |            100,000 |
+| a gradient's stops                                     |                  8 |
+| fonts                                                  |                  8 |
+| glyphs a font                                          |                256 |
+| a glyph's `path`                                       |              4,000 |
+| kerning pairs a font                                   |              4,096 |
+| a font's `fallback`                                    |            4 names |
+| images                                                 |                  8 |
+| an image's `width`, `height`                           |           1 to 1,024 |
+| pixels an image                                        |            262,144 |
+| an image's `data` (base64)                             |            256 KiB |
+| a money format's `prefix`, `suffix`                    |                  8 |
+| a groups format's `sizes`                              |            1 to 32 |
+| contrast tests on one BoundView                        |         20,000,000 |
 
 ### Agreement
 
