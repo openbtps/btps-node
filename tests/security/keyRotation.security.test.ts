@@ -73,13 +73,12 @@ const provider = async (domain: string, server: object = {}) => {
   return started;
 };
 
-/** A receiver that asks for each sender's chain on every arrival (no cache), trusting `senders`. */
+/** A receiver with the SDK's own chain lookup, trusting `senders`. */
 const receiver = async (domain: string, senders: string[], server: object = {}) => {
   const host = await provider(domain, {
     keyResolver: createDefaultKeyResolver({
       from: `admin$${domain}`,
       btpMtsOptions: senderTls,
-      keyChainMaxCacheSeconds: 0,
     }),
     ...server,
   });
@@ -146,7 +145,7 @@ const rotation = (
   [to, toSelector]: Ends,
   at: string,
   prev: BTPKeyChainRecord | null,
-  immediate?: { compromisedSince: string },
+  more?: { compromisedSince: string } | { oldKeyValidSeconds: number },
 ) => {
   const base = {
     identity,
@@ -156,7 +155,9 @@ const rotation = (
     prev: prev && keyChainRecordHash(prev),
   };
   return signKeyRotation(
-    immediate ? { ...base, expiry: 'immediate', ...immediate, reason: 'compromised' } : base,
+    more && 'compromisedSince' in more
+      ? { ...base, expiry: 'immediate', ...more, reason: 'compromised' }
+      : { ...base, ...more },
     { from: { pemFiles: from }, to: { pemFiles: to } },
   );
 };
@@ -283,6 +284,8 @@ describe('2. a replayed lookup answer', () => {
         ...document,
         version: BTP_PROTOCOL_VERSION,
         keyChain: [],
+        // Kept by no one, so each arrival asks again and meets the replay.
+        maxCacheSeconds: 0,
       });
       switch (replay) {
         case 'another lookup':
@@ -321,36 +324,41 @@ describe('2. a replayed lookup answer', () => {
 
 describe('3. a key stolen after a planned rotation', () => {
   let host: Provider;
-  let stolen: User;
   let lenient: User;
   let strict: User;
+  let client: User;
 
   beforeAll(async () => {
-    host = await provider('planned.example');
-    stolen = await addUser(host, 'billing');
-    const next = newKeys();
-    const record = await rotation(
-      stolen.identity,
-      [stolen.keys, 'btps1'],
-      [next, 'btps2'],
-      secondsAgo(30),
-      null,
-    );
-    await keepChain(host, stolen.identity, [record]);
-    publishKey(stolen.identity, 'btps2', next.publicKey);
+    // The host lets no one keep its chains, so each is seen as it is now.
+    host = await provider('planned.example', { keyChainCacheSeconds: 0 });
+    // Both rotated away 30 seconds ago: one owner kept its old key the protocol's day, the other 5 seconds.
+    const rotated = async (name: string, oldKeyValidSeconds?: number) => {
+      const user = await addUser(host, name);
+      const next = newKeys();
+      const record = await rotation(
+        user.identity,
+        [user.keys, 'btps1'],
+        [next, 'btps2'],
+        secondsAgo(30),
+        null,
+        oldKeyValidSeconds === undefined ? undefined : { oldKeyValidSeconds },
+      );
+      await keepChain(host, user.identity, [record]);
+      publishKey(user.identity, 'btps2', next.publicKey);
+      return user;
+    };
+    lenient = await rotated('billing');
+    strict = await rotated('payroll', 5);
     moveDomainTo(host, 'btps2');
-    lenient = await receiver('planned-lenient.example', [stolen.identity]);
-    strict = await receiver('planned-strict.example', [stolen.identity], {
-      retiredKeyGraceSeconds: 5,
-    });
+    client = await receiver('planned-client.example', [lenient.identity, strict.identity]);
   });
 
-  it('is taken within the grace', async () => {
-    expect(await attempt(await invoice(stolen, lenient), lenient)).toMatchObject(taken);
+  it("is taken within its owner's grace", async () => {
+    expect(await attempt(await invoice(lenient, client), client)).toMatchObject(taken);
   });
 
-  it("is refused after it, though DNS still has the old key's record", async () => {
-    expect(await attempt(await invoice(stolen, strict), strict)).toMatchObject(
+  it("is refused after its owner's grace, though DNS still has the old key's record", async () => {
+    expect(await attempt(await invoice(strict, client), client)).toMatchObject(
       refusedWith(BTP_ERROR_KEY_RETIRED),
     );
   });
@@ -648,7 +656,7 @@ describe('8. the cost of a long chain', () => {
     await keepChain(host, identity, chain);
     publishKey(identity, 'btps101', keys[100]!.publicKey);
     last = as(host, identity, keys[100]!, 'btps101');
-    // A receiver as shipped: it keeps a chain for keyChainMaxCacheSeconds.
+    // A receiver as shipped: it keeps a chain as long as its owner's host says (here, the default).
     const receiving = await provider('long-client.example');
     client = await addUser(receiving, 'pay');
     await recordTrust(receiving.trustStore, identity, client.identity, 'accepted');
@@ -754,7 +762,6 @@ describe('10. a forged authority in an evidence bundle', () => {
       createDefaultKeyResolver({ from: bank.identity, btpMtsOptions: senderTls }).resolveKeyChain!(
         identity,
       ),
-    retiredKeyGraceSeconds: 0,
   });
   const chainFacts = async (bundle: unknown, options: Parameters<typeof verifyEvidenceBundle>[1]) =>
     (await verifyEvidenceBundle(JSON.parse(JSON.stringify(bundle)), options)).statements[0]

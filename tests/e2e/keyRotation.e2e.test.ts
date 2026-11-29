@@ -69,24 +69,23 @@ const secondsAgo = (seconds: number) => new Date(Date.now() - seconds * 1000).to
 describe('journey: keys rotate along a signed chain', () => {
   let vendorHost: Provider;
   let clientHost: Provider;
-  let strictHost: Provider;
+  let otherHost: Provider;
+  let firstHost: Provider;
   let client: User;
-  let strict: User;
+  let other: User;
   const [k1, k2, k3] = [newKeys(), newKeys(), newKeys()];
   const [j1, j2, j3] = [newKeys(), newKeys(), newKeys()];
   const vendorChain: BTPKeyChainRecord[] = [];
   const janeChain: BTPKeyChainRecord[] = [];
 
-  // A receiver that asks for the sender's chain on every arrival (no cache).
-  const receiving = (domain: string, more: object = {}) =>
+  // A receiver with the SDK's own chain lookup, which keeps a chain as long as its owner's host says.
+  const receiving = (domain: string) =>
     startProvider(domain, {
       server: {
         keyResolver: createDefaultKeyResolver({
           from: `admin$${domain}`,
           btpMtsOptions: senderTls,
-          keyChainMaxCacheSeconds: 0,
         }),
-        ...more,
       },
     });
 
@@ -131,15 +130,18 @@ describe('journey: keys rotate along a signed chain', () => {
   };
 
   beforeAll(async () => {
-    vendorHost = await startProvider('vendor.example');
+    // The owner's host lets no one keep its chains, so each rotation here is seen at once.
+    vendorHost = await startProvider('vendor.example', { server: { keyChainCacheSeconds: 0 } });
     clientHost = await receiving('client.example');
-    strictHost = await receiving('strict.example', { retiredKeyGraceSeconds: 5 });
+    otherHost = await receiving('other.example');
+    // Its own receiver: one that found no chain keeps that for the protocol's 5 minutes.
+    firstHost = await receiving('first.example');
     publishKey(VENDOR, 'btps1', k1.publicKey);
     client = await addUser(clientHost, 'pay');
-    strict = await addUser(strictHost, 'pay');
+    other = await addUser(otherHost, 'pay');
     for (const [host, user] of [
       [clientHost, client],
-      [strictHost, strict],
+      [otherHost, other],
     ] as const) {
       await recordTrust(host.trustStore, VENDOR, user.identity, 'accepted');
       await recordTrust(host.trustStore, JANE, user.identity, 'accepted');
@@ -147,14 +149,16 @@ describe('journey: keys rotate along a signed chain', () => {
   });
 
   afterAll(() => {
-    for (const host of [vendorHost, clientHost, strictHost]) host?.stop();
+    for (const host of [vendorHost, clientHost, otherHost, firstHost]) host?.stop();
   });
 
   it('changes nothing for an identity that never rotated', async () => {
-    expect(await send(vendorAt(k1, 'btps1'), client)).toMatchObject({ ok: true });
+    const first = await addUser(firstHost, 'pay');
+    await recordTrust(firstHost.trustStore, VENDOR, first.identity, 'accepted');
+    expect(await send(vendorAt(k1, 'btps1'), first)).toMatchObject({ ok: true });
   });
 
-  it('takes a key rotated away as planned within its grace, and refuses it after, though DNS still has it', async () => {
+  it("takes a key rotated away as planned within its owner's grace at every receiver, though DNS no longer has it", async () => {
     vendorChain.push(
       await signKeyRotation(
         {
@@ -171,20 +175,17 @@ describe('journey: keys rotate along a signed chain', () => {
     publishKey(VENDOR, 'btps2', k2.publicKey);
     moveDomainTo('btps2');
 
-    // A day's grace at the client, five seconds at the strict receiver.
-    expect(await send(vendorAt(k1, 'btps1'), client)).toMatchObject({ ok: true });
-    expect(await send(vendorAt(k1, 'btps1'), strict)).toMatchObject({
-      code: 401,
-      error: BTP_ERROR_KEY_RETIRED.code,
-    });
-    expect(await send(vendorAt(k2, 'btps2'), strict)).toMatchObject({ ok: true });
+    // The rotation names no grace, so the protocol's day: the same at every receiver.
+    for (const to of [client, other]) {
+      expect(await send(vendorAt(k1, 'btps1'), to)).toMatchObject({ ok: true });
+      expect(await send(vendorAt(k2, 'btps2'), to)).toMatchObject({ ok: true });
+    }
 
     // With btps1's record retired, the chain still carries the key.
     unpublishKey(VENDOR, 'btps1');
-    expect(await send(vendorAt(k1, 'btps1'), client)).toMatchObject({ ok: true });
-    expect(await send(vendorAt(k1, 'btps1'), strict)).toMatchObject({
-      error: BTP_ERROR_KEY_RETIRED.code,
-    });
+    for (const to of [client, other]) {
+      expect(await send(vendorAt(k1, 'btps1'), to)).toMatchObject({ ok: true });
+    }
   });
 
   it('refuses a key rotated with immediate expiry at once, even backdated and with its record still in DNS', async () => {
@@ -230,7 +231,7 @@ describe('journey: keys rotate along a signed chain', () => {
     });
   });
 
-  it("rotates a SaaS user's key through its host, and its lost key on the operator's authority", async () => {
+  it("rotates a SaaS user's key through its host, refused past its owner's grace, and its lost key on the operator's authority", async () => {
     const record = (keys: Keys, selector: string) => ({
       selector,
       publicKey: keys.publicKey,
@@ -246,6 +247,8 @@ describe('journey: keys rotate along a signed chain', () => {
           to: { selector: 'btps2' },
           at: secondsAgo(30),
           prev: null,
+          // Jane's provider keeps her old key for five seconds only: its say, not a receiver's.
+          oldKeyValidSeconds: 5,
         },
         { from: { pemFiles: j1 }, to: { pemFiles: j2 } },
       ),
@@ -259,9 +262,12 @@ describe('journey: keys rotate along a signed chain', () => {
     });
 
     expect(await send(jane(j2, 'btps2'), client)).toMatchObject({ ok: true });
-    expect(await send(jane(j1, 'btps1'), strict)).toMatchObject({
-      error: BTP_ERROR_KEY_RETIRED.code,
-    });
+    for (const to of [client, other]) {
+      expect(await send(jane(j1, 'btps1'), to)).toMatchObject({
+        code: 401,
+        error: BTP_ERROR_KEY_RETIRED.code,
+      });
+    }
 
     // Jane loses j2: her provider rotates to j3 without its signature.
     janeChain.push(
@@ -287,7 +293,7 @@ describe('journey: keys rotate along a signed chain', () => {
   });
 
   it("takes a forwarded cosignature by its key's history: rotated away as planned still holds, compromised never does, and a new one keeps the live rules", async () => {
-    // Jane's j1 was rotated away 30 seconds ago, past the strict receiver's 5 seconds' grace; j2 is compromised.
+    // Jane's j1 was rotated away 30 seconds ago, past her provider's 5 seconds' grace; j2 is compromised.
     const ref = { originator: VENDOR, id: 'AGR-ROTATED', contentSha256: 'b'.repeat(64) };
     const parties = [
       { identity: VENDOR, publicKey: k3.publicKey },
@@ -312,10 +318,10 @@ describe('journey: keys rotate along a signed chain', () => {
       id: string,
     ) => {
       const relatesTo = randomUUID();
-      strictHost.trustStore.remember({ id: relatesTo, from: from.identity, to: strict.identity });
+      otherHost.trustStore.remember({ id: relatesTo, from: from.identity, to: other.identity });
       const artifact = await artifactFrom(
         from,
-        strict.identity,
+        other.identity,
         'BTPS_EVENT',
         {
           type: 'agreement_event',
@@ -388,12 +394,14 @@ describe('journey: keys rotate along a signed chain', () => {
     const resolver = createDefaultKeyResolver({
       from: client.identity,
       btpMtsOptions: senderTls,
-      keyChainMaxCacheSeconds: 0,
     });
     const keyChains = [];
     for (const identity of [VENDOR, JANE]) {
       const lookup = await resolver.resolveKeyChain!(identity);
       if (lookup.status !== 'chain') throw new Error(`no chain for ${identity}`);
+      // How long it may be kept is its host's say, in the answer its operator signed.
+      expect(lookup.maxCacheSeconds).toBe(0);
+      expect(lookup.answer?.document).toMatchObject({ maxCacheSeconds: 0 });
       keyChains.push({ identity, records: lookup.records, operatorAnswer: lookup.answer });
     }
     // DNS has only the operator's key: the signers' keys come from their chains.
@@ -521,13 +529,12 @@ describe('journey: an expiry record for a key the identity already left', () => 
   const [k1, k2] = [newKeys(), newKeys()];
 
   beforeAll(async () => {
-    vendorHost = await startProvider('vendor2.example');
+    vendorHost = await startProvider('vendor2.example', { server: { keyChainCacheSeconds: 0 } });
     clientHost = await startProvider('client2.example', {
       server: {
         keyResolver: createDefaultKeyResolver({
           from: 'admin$client2.example',
           btpMtsOptions: senderTls,
-          keyChainMaxCacheSeconds: 0,
         }),
       },
     });

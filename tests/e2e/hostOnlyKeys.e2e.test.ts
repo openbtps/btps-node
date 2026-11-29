@@ -52,7 +52,7 @@ describe('journey: a hosted identity, with no key in DNS, signs', () => {
   beforeAll(async () => {
     saas = await startProvider('saas.test');
     vendorHost = await startProvider('vendor.test');
-    strictHost = await startProvider('strict.test', { server: { retiredKeyGraceSeconds: 5 } });
+    strictHost = await startProvider('strict.test');
     alice = await addUser(saas, 'alice', 'host');
     bob = await addUser(vendorHost, 'bob');
     strict = await addUser(strictHost, 'pay');
@@ -127,19 +127,9 @@ describe('journey: a hosted identity, with no key in DNS, signs', () => {
   });
 
   it('rotates its key by a chain its host serves: the key it left is taken within the grace, refused after, the new one by all', async () => {
-    // Carol's provider moved her from btps1 to btps2 thirty seconds ago, and keeps both keys and the chain.
-    const carol = await addUser(saas, 'carol', 'host');
-    const next: Keys = newKeys();
-    const rotation = await signKeyRotation(
-      {
-        identity: carol.identity,
-        from: { selector: 'btps1' },
-        to: { selector: 'btps2' },
-        at: secondsAgo(30),
-        prev: null,
-      },
-      { from: { pemFiles: carol.keys }, to: { pemFiles: next } },
-    );
+    // Their provider moved Carol and Dave from btps1 to btps2 thirty seconds ago, and keeps both
+    // keys and each chain. How long the old key still signs is the owner's, in its rotation:
+    // Carol's says nothing (the protocol's day), Dave's says five seconds.
     const record = (keys: Keys, selector: string) => ({
       selector,
       publicKey: keys.publicKey,
@@ -147,30 +137,49 @@ describe('journey: a hosted identity, with no key in DNS, signs', () => {
       version: BTP_PROTOCOL_VERSION,
       createdAt: new Date().toISOString(),
     });
-    await saas.identityStore.update(computeId(carol.identity), {
-      currentSelector: 'btps2',
-      publicKeys: [record(carol.keys, 'btps1'), record(next, 'btps2')],
-      keyChain: [rotation],
-    });
-    await recordTrust(vendorHost.trustStore, carol.identity, bob.identity, 'accepted');
-    await recordTrust(strictHost.trustStore, carol.identity, strict.identity, 'accepted');
-    const carolAt = (keys: Keys, selector: string): User => ({ ...carol, keys, selector });
+    const rotate = async (name: string, oldKeyValidSeconds?: number) => {
+      const user = await addUser(saas, name, 'host');
+      const next: Keys = newKeys();
+      const rotation = await signKeyRotation(
+        {
+          identity: user.identity,
+          from: { selector: 'btps1' },
+          to: { selector: 'btps2' },
+          at: secondsAgo(30),
+          prev: null,
+          ...(oldKeyValidSeconds !== undefined && { oldKeyValidSeconds }),
+        },
+        { from: { pemFiles: user.keys }, to: { pemFiles: next } },
+      );
+      await saas.identityStore.update(computeId(user.identity), {
+        currentSelector: 'btps2',
+        publicKeys: [record(user.keys, 'btps1'), record(next, 'btps2')],
+        keyChain: [rotation],
+      });
+      await recordTrust(vendorHost.trustStore, user.identity, bob.identity, 'accepted');
+      await recordTrust(strictHost.trustStore, user.identity, strict.identity, 'accepted');
+      return {
+        old: { ...user, selector: 'btps1' } as User,
+        current: { ...user, keys: next, selector: 'btps2' } as User,
+      };
+    };
+    const carol = await rotate('carol');
+    const dave = await rotate('dave', 5);
 
-    // A day's grace at the vendor, five seconds at the strict receiver.
-    expect(
-      (await deliver(await invoiceFrom(carolAt(carol.keys, 'btps1')))).response?.status,
-    ).toMatchObject({
-      ok: true,
-    });
-    expect(
-      (await deliver(await invoiceFrom(carolAt(carol.keys, 'btps1'), strict))).response?.status,
-    ).toMatchObject({ code: 401, error: BTP_ERROR_KEY_RETIRED.code });
+    // The same at every receiver: no receiver sets another identity's grace.
     for (const to of [bob, strict]) {
-      expect(
-        (await deliver(await invoiceFrom(carolAt(next, 'btps2'), to))).response?.status,
-      ).toMatchObject({
+      expect((await deliver(await invoiceFrom(carol.old, to))).response?.status).toMatchObject({
         ok: true,
       });
+      expect((await deliver(await invoiceFrom(dave.old, to))).response?.status).toMatchObject({
+        code: 401,
+        error: BTP_ERROR_KEY_RETIRED.code,
+      });
+      for (const current of [carol.current, dave.current]) {
+        expect((await deliver(await invoiceFrom(current, to))).response?.status).toMatchObject({
+          ok: true,
+        });
+      }
     }
   });
 

@@ -23,14 +23,16 @@ This page is our recommendation for doing it safely: what changes for you, the o
 - [ ] `decryptVerify` refuses every signature that does not verify.
 - [ ] With `onError`, failed artifacts are no longer also written to `console.error`.
 - [ ] An error you throw, or pass on as caught, reaches the sender only as a BTPS constant, else as the generic 500.
-- [ ] A connection that sends 10 unreadable lines in a row is answered and ended (`maxConsecutiveInvalidLines`).
+- [ ] A connection that sends 10 unreadable lines in a row is answered and ended.
+- [ ] Remove `artifactReadGraceMs`, `minArtifactBytesPerSecond` and `maxConsecutiveInvalidLines` if you set them on an earlier 1.2 build: the protocol fixes them now, the same at every server, and TypeScript refuses them ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)). Stop setting `maxArtifactAgeSeconds`: it is deprecated, and setting it logs a warning. Without it, 300 seconds applies.
 - [ ] `isKnownArtifact` is also asked about the `DETAILS_REQ` a `DETAILS_RES` answers.
 - [ ] A trust request that gives details (`given`), or an answer that grants one, goes encrypted to its receiver: in the clear it is refused with `BTP_ERROR_VALIDATION`, even when its values are only in the 1.1 fields. A device passes `encryption` with `given`, or with a `detail:` name in `granted`. A request shaped for a 1.1 receiver names no details.
 - [ ] An answer you build in a shape no answer allows goes to its sender as a generic `btps_error`, and the connection stays open.
 - [ ] A refresh never makes a revoked or blocked device accepted again, and `keyHistory[].firstSeen` is when a retired key came into use.
 - [ ] Your `TokenStore` can add `isConsumed` and `markSuccessor`, and record `consumedAt`, to detect stolen refresh tokens.
 - [ ] The refusals for what 1.2 adds (event chains, details responses, agreement order, details request limits) are middleware you register.
-- [ ] Each arriving key is checked against its identity's key chain, from its host: a key rotated away is refused past `retiredKeyGraceSeconds` (`BTP_ERROR_KEY_RETIRED`), an expired one at once (`BTP_ERROR_KEY_REVOKED`). A key whose identity never rotated is checked by DNS, as in 1.1.
+- [ ] Each arriving key is checked against its identity's key chain, from its host: a key rotated away as planned is refused with `BTP_ERROR_KEY_RETIRED` past the grace its owner's rotation gives it (`oldKeyValidSeconds`, a day by default), an expired one at once (`BTP_ERROR_KEY_REVOKED`). A key whose identity never rotated is checked by DNS, as in 1.1.
+- [ ] Your server says how long others may keep your own identities' key chains (`keyChainCacheSeconds`, default 300, at most 3600). That is the longest a revocation of one of your keys takes to reach them ([Who decides](../features/keyRotation.md#who-decides)).
 - [ ] Rotating a key is a signed record in its chain, with rules for your DNS records and old private keys ([Rotating keys](#rotating-keys)).
 - [ ] Every server takes artifacts up to 64 MB (`maxArtifactSizeKb`, default and minimum 65536). A server that set a lower `maxArtifactSizeKb` now gets 64 MB, with a warning. A 1.1 server keeps its own 5 MB default, so to a 1.1 receiver stay within its limit.
 - [ ] The server reads 2 artifacts at once by default (`maxArtifactsInFlight`), and queues the rest. A busy server with many small artifacts raises it, or runs more instances.
@@ -110,7 +112,7 @@ The new store methods and options are optional, so a 1.1 build compiles, unless 
 | `onError` replaces `console.error`                                             | With `onError` (the option or `onError` middleware), a failed artifact is no longer also written to `console.error`. If your logs came from there, log in `onError`                                                                                                                                                                                             |
 | `getConnectionStates().isDraining` is always `false`                           | The client no longer queues what the socket buffers. Remove any back-off that waited on it                                                                                                                                                                                                                                                                      |
 | What `res.sendError` sends                                                     | A plain `{ code, message, status }` of your own goes as given. An error thrown, or caught and passed on, goes only as a BTPS constant, else as the generic 500. A caught database error passed to it goes out as a 500: send your own answer instead                                                                                                            |
-| `maxConsecutiveInvalidLines`, default 10                                       | A connection that sends 10 unreadable lines in a row is answered, with `status.closing`, and ended. Raise it only if you have a client that legitimately does that                                                                                                                                                                                              |
+| 10 unreadable lines in a row end a connection                                  | A connection that sends 10 unreadable lines in a row is answered, with `status.closing`, and ended. The protocol fixes the number, the same at every server: it is not an option                                                                                                                                                                                |
 | `isKnownArtifact` is asked about a `DETAILS_RES`'s request                     | It is asked whether the `DETAILS_REQ` named in `relatesTo` passed between the two. If you will send details requests, record them, or every answer to them is refused                                                                                                                                                                                           |
 | A client refuses an artifact stamped lower than it needs                       | An artifact you build yourself, stamped `1.1.0` but using something 1.2 adds, is refused before it is sent, with `BTP_ERROR_VALIDATION` ("stamped 1.1.0, but it uses what 1.2.0 adds"); so is an agent artifact stamped lower than the artifact it carries. Stamp with `artifactVersion` (`@btps/sdk/server`): the agent stamps for you, `signEncrypt` does not |
 | Identity lookup answers are checked                                            | A lookup goes out as `1.2.0`, and again as `1.1.0` when a 1.1 host refuses the version. A 1.2 host's answer is refused (`BTP_ERROR_VALIDATION`) unless it answers this lookup (`reqId`), is fresh (`issuedAt` within 300 seconds) and names the identity asked about. A host whose clock is more than 300 seconds out is refused                                |
@@ -307,25 +309,22 @@ So drop `template` when you adopt 1.2 features. To keep the document's look, sen
 
 Since 1.2, a rotation is a signed record in the identity's key chain, and every 1.2 server checks each arriving key against it ([Key rotation](../features/keyRotation.md)). Four rules keep that safe. Each is yours to follow: the SDK cannot see your DNS records or your stored documents.
 
-**Remove an expired key's DNS record at once.** A server that cannot reach your host for the chain (it is down, or slower than the lookup's 5 seconds to connect and 5 to answer) checks the key by DNS alone, as 1.1 does. Only a removed record refuses a compromised or lost key then. A key rotated away as planned keeps its record for the grace (`retiredKeyGraceSeconds`, a day), and should while you talk to 1.1 peers, which read DNS only.
+**Remove an expired key's DNS record at once.** A server that cannot reach your host for the chain (it is down, or slower than the lookup's 5 seconds to connect and 5 to answer) checks the key by DNS alone, as 1.1 does. Only a removed record refuses a compromised or lost key then. A key rotated away as planned keeps its record for the grace (its rotation's `oldKeyValidSeconds`, a day when it names none), and should while you talk to 1.1 peers, which read DNS only.
 
 **Re-publish unchanged keys under a new `s=`.** `s=` is domain-wide: senders look up the key to encrypt to under it, for every address on the domain, and a 1.2 server takes a chain only when its last key is in DNS at its last selector or at `s=`. Before you move it, publish a key under the new selector for every identity on the domain, and for the operator. An identity that is not rotating re-publishes its unchanged key, which needs no rotation record.
 
 **Delete an old private key only once its side-cars open.** Stored documents encrypted to the old key open only with it. Before deleting it, give each one a side-car (`wrapContentKeyFor`) and confirm that every side-car opens its document with the new key (`contentKeyOpens`). [Delete an old private key](../features/keyRotation.md#delete-an-old-private-key) has the code.
 
-**A custom `keyResolver` honours `keyChainMaxCacheSeconds`.** A server keeps a chain for at most `keyChainMaxCacheSeconds` (default 300): the longest a revoked key can still be taken. A `keyResolver` that gives chains (`resolveKeyChain`) keeps its own cache, and must keep each chain no longer. The simplest is to take chains from `createDefaultKeyResolver`, given the same number, and cache only keys yourself:
+**A custom `keyResolver` keeps a chain no longer than its owner says.** Each identity-lookup answer that carries a chain says how long it may be kept (`maxCacheSeconds`): its owner's host's say, 300 when it says none, never more than 3600. That is the longest a revoked key can still be taken. A `keyResolver` that gives chains (`resolveKeyChain`) keeps its own cache, and must keep each chain no longer; it may keep it less. The simplest is to take chains from `createDefaultKeyResolver`, which does this, and cache only keys yourself:
 
 ```ts check
 import { createDefaultKeyResolver, type BtpsKeyResolver } from '@btps/sdk/crypto';
 
-// The same number you give BtpsServer as keyChainMaxCacheSeconds.
-const KEY_CHAIN_MAX_CACHE_SECONDS = 300;
 // Keys are kept for a while too, so a removed record stops counting.
 const KEY_CACHE_MS = 5 * 60_000;
 
 const lookup = createDefaultKeyResolver({
   from: 'admin$yourdomain.example', // your server's own identity: it asks hosts for chains as this
-  keyChainMaxCacheSeconds: KEY_CHAIN_MAX_CACHE_SECONDS,
 });
 const keys = new Map<string, { key: string; until: number }>();
 
@@ -338,12 +337,12 @@ export const keyResolver: BtpsKeyResolver = {
     if (key) keys.set(id, { key, until: Date.now() + KEY_CACHE_MS }); // only keys found
     return key;
   },
-  // Chains from the SDK's lookup, each kept for KEY_CHAIN_MAX_CACHE_SECONDS at most.
+  // Chains from the SDK's lookup, each kept as long as its answer's maxCacheSeconds at most.
   resolveKeyChain: lookup.resolveKeyChain,
 };
 ```
 
-A resolver without `resolveKeyChain` leaves chains to the server, which asks for them as its own identity, for no longer than its `keyChainMaxCacheSeconds`.
+A resolver without `resolveKeyChain` leaves chains to the server, which asks for them as its own identity, and keeps each as its answer says.
 
 ## Mixed fleets: talking to 1.1 during the transition
 
@@ -369,7 +368,7 @@ An implementation in another language reads the vector files directly; each says
 - [ ] The four middleware are registered: a `withdrawn` sent by the invoice's issuer is refused with `BTP_ERROR_EVENT_CHAIN`.
 - [ ] Your `res.sendError` calls send your own `{ code, message, status }`, never a caught error.
 - [ ] An invoice to a 1.1 provider is still delivered, stamped `1.1.0`.
-- [ ] Your `keyResolver`, if it gives chains, keeps each no longer than your `keyChainMaxCacheSeconds`.
+- [ ] Your `keyResolver`, if it gives chains, keeps each no longer than its answer's `maxCacheSeconds` (300 when absent, never over 3600).
 
 ### Common mistakes
 

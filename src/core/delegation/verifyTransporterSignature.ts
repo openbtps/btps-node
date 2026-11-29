@@ -57,12 +57,15 @@ export const signatureKey = (identity: string, selector: string, keyResolver?: B
 
 /**
  * Since 1.2: how a verifier checks a signing key against its identity's key
- * chain, when it does: where it gets a chain, how long a key rotated away as
- * planned is still taken, and how far ahead of its clock a record may be dated.
+ * chain, when it does: where it gets a chain, and how far ahead of its clock a
+ * record may be dated. How long a key rotated away as planned is still taken is
+ * its owner's, in the chain (`oldKeyValidSeconds`). `anyAge`: a key rotated away
+ * as planned holds whatever its age, for what others already took (a forwarded
+ * cosignature).
  */
 export type BTPKeyChainCheck = {
   resolveKeyChain: (identity: string) => Promise<BTPKeyChainLookup>;
-  retiredKeyGraceSeconds: number;
+  anyAge?: boolean;
   maxSkewSeconds?: number;
   /**
    * Chains already checked, by identity, each kept for `checkedForSeconds`
@@ -208,9 +211,7 @@ export const checkedSignatureKey = async (
       );
     }
   }
-  const refusal = keyChainSignerProblem(key, {
-    retiredKeyGraceSeconds: keyChains.retiredKeyGraceSeconds,
-  });
+  const refusal = keyChainSignerProblem(key, { anyAge: keyChains.anyAge });
   if (refusal) return refused(refusal, `${identity}'s key at ${selector}`);
   return { key: key.publicKey };
 };

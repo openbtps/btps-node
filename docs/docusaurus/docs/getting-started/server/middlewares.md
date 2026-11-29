@@ -233,7 +233,7 @@ export default function createMiddleware(dependencies) {
 
 ## Ignoring Duplicate Artifacts
 
-Within the server's time window (`maxArtifactAgeSeconds`, 5 minutes by default) the same artifact can arrive more than once. A sender may retry under load, or someone holding a copy may send it again. The platform treats `(from, id)` as unique. It can do that where it stores artifacts, or earlier with a middleware right after signature verification, so a duplicate is answered at once and never reaches trust checks or the platform's handler:
+Within the time window for `issuedAt` (300 seconds, that is 5 minutes) the same artifact can arrive more than once. A sender may retry under load, or someone holding a copy may send it again. The platform treats `(from, id)` as unique. It can do that where it stores artifacts, or earlier with a middleware right after signature verification, so a duplicate is answered at once and never reaches trust checks or the platform's handler:
 
 ```javascript
 // btps.middleware.mjs

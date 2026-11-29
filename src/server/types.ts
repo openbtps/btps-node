@@ -74,7 +74,12 @@ export interface BtpsServerOptions {
   middlewarePath?: string; // Path to btps.middleware.mjs file
   /** The largest artifact this server can accept, in KB (1 KB = 1024 bytes). Since 1.2, default and minimum 65536 (64 MB): every 1.2 server takes that much (1.1: default 5120, minimum 1024). */
   maxArtifactSizeKb?: number;
-  /** How far an artifact's issuedAt may be from this server's clock, in seconds, either way. Default 300 (5 minutes), minimum 60. */
+  /**
+   * How far an artifact's issuedAt may be from this server's clock, in seconds, either way. Default
+   * 300 (5 minutes), minimum 60.
+   * @deprecated Since 1.2: still honoured, with a warning, but it may not work in a future release,
+   * where every server takes 300 seconds, so a sender's clock is held to the same window everywhere.
+   */
   maxArtifactAgeSeconds?: number;
   /** How many requests one connection may have handled at once; at the limit the server stops reading it until one finishes. A request is handled until its answer is written. Default 32, minimum 1. */
   maxInFlightPerConnection?: number;
@@ -95,19 +100,6 @@ export interface BtpsServerOptions {
    */
   maxArtifactsWaiting?: number;
   /**
-   * Since 1.2: how long an artifact, once it has a place, may take to arrive before its pace counts,
-   * in ms. Default 30000, minimum 1000. See `minArtifactBytesPerSecond`.
-   */
-  artifactReadGraceMs?: number;
-  /**
-   * Since 1.2: the slowest an artifact may arrive once its grace is spent: it has
-   * `artifactReadGraceMs`, and a millisecond more for every `minArtifactBytesPerSecond / 1000` bytes
-   * it has sent. Slower, and its connection is closed and its place freed, so a peer cannot hold a
-   * place by sending a byte at a time. Time the server itself stops reading is never counted.
-   * Default 65536 (64 KB/s), minimum 1024.
-   */
-  minArtifactBytesPerSecond?: number;
-  /**
    * Since 1.2: how many attachments a document this server reads may carry: one number for every
    * type, or one per type (`{ letter: 100, agreement: 100 }`), the rest at 20. Default 20 of each,
    * minimum 20 (every receiver takes that many, so a sender within it is never refused), at most
@@ -116,16 +108,14 @@ export interface BtpsServerOptions {
    * `maxAttachments`. To send fewer, a provider holds its own documents to it (`signEncrypt`).
    */
   maxAttachments?: BTPAttachmentLimits;
-  /** Since 1.2: how many lines in a row one connection may send that this server cannot read; it answers the last and ends the connection. Default 10, minimum 1. */
-  maxConsecutiveInvalidLines?: number;
-  /** Since 1.2: how long, in seconds, a key its identity rotated away from as planned still signs for this server. Default 86400 (1 day). A key rotated with immediate expiry gets none. */
-  retiredKeyGraceSeconds?: number;
   /**
-   * Since 1.2: the longest, in seconds, this server trusts an identity's key chain from a cache,
-   * and so the longest a revoked key can still be taken. Default 300. Used by the server's own
-   * lookups; a `keyResolver` with `resolveKeyChain` keeps its own cache, and must honour it.
+   * Since 1.2: how long, in seconds, others may keep the key chains of this server's own
+   * identities, said on every identity-lookup answer that carries one (`maxCacheSeconds`): the
+   * most a revocation of one of its keys takes to reach them. Default 300 (5 minutes), 0 to 3600.
+   * How long a key rotated away as planned still signs is said in its rotation
+   * (`oldKeyValidSeconds`), not here.
    */
-  keyChainMaxCacheSeconds?: number;
+  keyChainCacheSeconds?: number;
 }
 
 /** Since 1.2: a details request arrived: who asked whom for which details, and when. */

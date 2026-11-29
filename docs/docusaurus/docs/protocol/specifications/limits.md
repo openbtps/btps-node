@@ -388,20 +388,56 @@ raised to the minimum, with a warning; the server still starts. Since 1.2,
 default and at least 1 MB), and `maxArtifactsInFlight` is 2 by default (in
 1.1, no limit).
 
-| Setting                      | Default           | Minimum   | What it bounds                                                                                   |
-| ---------------------------- | ----------------- | --------- | ------------------------------------------------------------------------------------------------ |
-| `maxArtifactSizeKb`          | 65,536 KB (64 MB) | 65,536 KB | the size of one artifact, attachments included (`BTP_ERROR_ARTIFACT_TOO_LARGE`)                  |
-| `maxArtifactAgeSeconds`      | 300 (5 minutes)   | 60        | how far `issuedAt` may be from the server's clock, either way (`BTP_ERROR_ARTIFACT_TIME_WINDOW`) |
-| `connectionTimeoutMs`        | 30,000 (30 s)     | none      | how long a connection with nothing in flight stays open                                          |
-| `maxInFlightPerConnection`   | 32                | 1         | how many requests one connection may have handled at once                                        |
-| `maxArtifactsInFlight`       | 2                 | 1         | since 1.2: how many artifacts the whole server may read and handle at once                       |
-| `maxArtifactsWaiting`        | 100               | 0         | since 1.2: how many artifacts may wait for a place                                               |
-| `artifactReadGraceMs`        | 30,000 (30 s)     | 1,000     | since 1.2: how long an artifact with a place may take before its pace counts                     |
-| `minArtifactBytesPerSecond`  | 65,536 (64 KB/s)  | 1,024     | since 1.2: the slowest an artifact with a place may arrive, in bytes a second                    |
-| `maxConsecutiveInvalidLines` | 10                | 1         | since 1.2: how many lines in a row one connection may send that the server cannot read           |
-| `retiredKeyGraceSeconds`     | 86,400 (1 day)    | 0         | since 1.2: how long a key rotated away as planned still signs (see Key Rotation)                 |
-| `keyChainMaxCacheSeconds`    | 300 (5 minutes)   | 0         | since 1.2: the longest a key chain is trusted from a cache: the worst-case revocation delay      |
-| `maxAttachments`             | 20 of each type   | 20        | since 1.2: attachments in a `1.2.0` document, by type, at most 1,000 (see Attachments)           |
+| Setting                    | Default           | Minimum   | What it bounds                                                                              |
+| -------------------------- | ----------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `maxArtifactSizeKb`        | 65,536 KB (64 MB) | 65,536 KB | the size of one artifact, attachments included (`BTP_ERROR_ARTIFACT_TOO_LARGE`)             |
+| `connectionTimeoutMs`      | 30,000 (30 s)     | none      | how long a connection with nothing in flight stays open                                     |
+| `maxInFlightPerConnection` | 32                | 1         | how many requests one connection may have handled at once                                   |
+| `maxArtifactsInFlight`     | 2                 | 1         | since 1.2: how many artifacts the whole server may read and handle at once                  |
+| `maxArtifactsWaiting`      | 100               | 0         | since 1.2: how many artifacts may wait for a place                                          |
+| `keyChainCacheSeconds`     | 300 (5 minutes)   | 0         | since 1.2: how long others may keep this server's own identities' key chains, at most 3,600 |
+| `maxAttachments`           | 20 of each type   | 20        | since 1.2: attachments in a `1.2.0` document, by type, at most 1,000 (see Attachments)      |
+
+`keyChainCacheSeconds` is the one setting here about what others do: the
+server gives it as `maxCacheSeconds` on each `1.2.0` identity-lookup answer
+that carries a key chain. A value above 3,600 is warned about and used as
+3,600; a negative or fractional one is warned about, and the default used.
+
+### Fixed by the protocol
+
+A sender has to know what it is held to when it arrives, the same at every
+server, so since 1.2 these are not server settings. Each is exported from
+`@btps/sdk/server/core`.
+
+| Value                               | Constant                           | What it bounds                                                                                |
+| ----------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| 300 seconds (5 minutes), either way | `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | how far `issuedAt` may be from the server's clock (`BTP_ERROR_ARTIFACT_TIME_WINDOW`)          |
+| 30,000 ms (30 s)                    | `ARTIFACT_READ_GRACE_MS`           | how long an artifact with a place may take before its pace counts                             |
+| 65,536 bytes a second (64 KB/s)     | `MIN_ARTIFACT_BYTES_PER_SECOND`    | the slowest an artifact with a place may then arrive (`BTP_ERROR_SOCKET_TIMEOUT`, 408)        |
+| 10                                  | `MAX_CONSECUTIVE_INVALID_LINES`    | how many lines in a row one connection may send that the server cannot read; the last ends it |
+
+The read pace is described under
+[Artifacts across the server](#artifacts-across-the-server), and unreadable
+lines under [Requests in flight](#requests-in-flight).
+
+A server may still set its own `issuedAt` window, as in 1.1, with
+`maxArtifactAgeSeconds` (at least 60, `MIN_MAX_ARTIFACT_AGE_SECONDS`). Since
+1.2 that option is deprecated: it still works, and setting it logs a warning,
+but it may not work in a future release, where every server takes 300
+seconds. Remove it, and 300 seconds applies.
+
+### Key rotation times
+
+Since 1.2, a key's owner sets how long its old key still signs and how long
+others keep its chain. No receiver sets either (see
+[Who decides the times](./key-rotation.md#who-decides-the-times)).
+
+| Constant                              | Value            | What it is                                                                                                 |
+| ------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`   | 86,400 (1 day)   | the grace of a key rotated away as planned, when its rotation gives no `oldKeyValidSeconds`                |
+| `MAX_OLD_KEY_VALID_SECONDS`           | 604,800 (7 days) | the most a rotation's `oldKeyValidSeconds` may be                                                          |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` | 300 (5 minutes)  | how long a chain is kept when its answer gives no `maxCacheSeconds`; the default of `keyChainCacheSeconds` |
+| `MAX_KEY_CHAIN_CACHE_SECONDS`         | 3,600 (1 hour)   | the most `maxCacheSeconds` may be: the worst-case delay for a revocation to reach receivers                |
 
 ### Requests in flight
 
@@ -414,8 +450,8 @@ server hold any number of artifacts in memory at once.
 
 A request is handled until its answer is written, its signature included.
 Since 1.2 a server signs every answer, so it signs no more at once than the
-limit. Since 1.2, a connection that sends `maxConsecutiveInvalidLines`
-lines in a row the server cannot read (not JSON, or not a valid artifact) has
+limit. Since 1.2, a connection that sends 10 lines in a row the server cannot
+read (`MAX_CONSECUTIVE_INVALID_LINES`; not JSON, or not a valid artifact) has
 the last one answered and is ended, with `status.closing`; a line it can read
 starts the count again. A connection that has gone is sent nothing, and no
 answer is signed for it.
@@ -464,19 +500,18 @@ An artifact with a place must also keep arriving. Without a deadline, a peer
 could start an artifact and then send one byte every few seconds:
 `connectionTimeoutMs` would keep resetting, so it would hold its place
 indefinitely, and two such peers could hold both of a default server's places.
-Since 1.2, an artifact has `artifactReadGraceMs` (30 seconds by default), plus a
-millisecond more for every `minArtifactBytesPerSecond / 1000` bytes it has
-sent (64 KB a second by default). Once the grace is spent, it must arrive at
-least at that pace. At the defaults, a 64 MB artifact has 30 seconds plus about
+Since 1.2, an artifact has 30 seconds (`ARTIFACT_READ_GRACE_MS`), plus a
+millisecond more for every `MIN_ARTIFACT_BYTES_PER_SECOND / 1000` bytes it has
+sent (64 KB a second). Once the grace is spent, it must arrive at
+least at that pace. The protocol fixes both, the same at every server, so a
+sender knows how slow it may be. A 64 MB artifact has 30 seconds plus about
 1,024 seconds, and an honest sender on any normal link finishes long before.
 A slower one is answered `BTP_ERROR_SOCKET_TIMEOUT` (408), its connection is
 destroyed, and its place goes to the next waiting artifact. Time the server
 itself stops reading (at `maxInFlightPerConnection`, or with its read buffer
 full) is never counted against the sender: the clock starts again. An artifact
 that arrives whole in one read is not timed, nor is one waiting for a place,
-since nothing of it is read. Either setting, when not a whole number, is warned
-about and its default is used, and below its minimum (1,000 ms and 1,024 bytes
-a second) is warned about and the minimum is used.
+since nothing of it is read.
 
 This stops one peer holding places by sending slowly. It is not a defence
 against a flood from many addresses: that is the network's job (a firewall,
@@ -504,9 +539,10 @@ The exported defaults are `DEFAULT_MAX_ARTIFACT_SIZE_KB`,
 `MIN_MAX_ARTIFACT_SIZE_KB`, `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`,
 `MIN_MAX_ARTIFACT_AGE_SECONDS`, `DEFAULT_CONNECTION_TIMEOUT_MS`,
 `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION`, `MIN_MAX_IN_FLIGHT_PER_CONNECTION` and,
-since 1.2, `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`, `DEFAULT_MAX_ARTIFACTS_WAITING`,
-`DEFAULT_ARTIFACT_READ_GRACE_MS` and `DEFAULT_MIN_ARTIFACT_BYTES_PER_SECOND`,
-from `@btps/sdk/server/core`.
+since 1.2, `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT` and
+`DEFAULT_MAX_ARTIFACTS_WAITING`, from `@btps/sdk/server/core`. The protocol's
+fixed values are exported beside them (see
+[Fixed by the protocol](#fixed-by-the-protocol)).
 
 #### Large documents
 

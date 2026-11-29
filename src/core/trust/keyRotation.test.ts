@@ -136,6 +136,65 @@ describe('a key rotation record', () => {
   });
 });
 
+describe("a planned rotation's grace, its owner's say", () => {
+  const base = {
+    identity: ME,
+    from: { selector: 'btps1' },
+    to: { selector: 'btps2' },
+    at: at(10),
+    prev: null,
+  };
+  const keys = { from: held(k1), to: held(k2) };
+
+  it('is signed into the rotation, and carried as its old key’s grace', async () => {
+    const record = await signKeyRotation({ ...base, oldKeyValidSeconds: 300 }, keys);
+    expect(record).toMatchObject({ rotation: { expiry: 'planned', oldKeyValidSeconds: 300 } });
+    const facts = verifyKeyChain([record], { identity: ME });
+    expect(facts.chainValid).toBe(true);
+    expect(facts.keys[0]).toMatchObject({ validUntil: at(10), graceSeconds: 300 });
+    expect(facts.keys[1]!.graceSeconds).toBeUndefined();
+  });
+
+  it('is left out when the owner names none: the protocol’s day applies', async () => {
+    const record = await signKeyRotation(base, keys);
+    expect('oldKeyValidSeconds' in (record as { rotation: object }).rotation).toBe(false);
+    expect(verifyKeyChain([record], { identity: ME }).keys[0]!.graceSeconds).toBeUndefined();
+  });
+
+  it('is a whole number of seconds from 0 to 7 days, or not signed at all', async () => {
+    expect(
+      (await signKeyRotation({ ...base, oldKeyValidSeconds: 0 }, keys)).signatures,
+    ).toHaveLength(2);
+    expect(
+      (await signKeyRotation({ ...base, oldKeyValidSeconds: 604_800 }, keys)).signatures,
+    ).toHaveLength(2);
+    for (const oldKeyValidSeconds of [604_801, -1, 1.5, Number.NaN]) {
+      await expect(signKeyRotation({ ...base, oldKeyValidSeconds }, keys)).rejects.toMatchObject({
+        cause: expect.stringMatching(/oldKeyValidSeconds/),
+      });
+    }
+  });
+
+  it('refuses a chain whose rotation gives more than 7 days, or a grace to a compromised key', async () => {
+    const planned = await signKeyRotation(base, keys);
+    const tooLong = await resigned(planned, (r) => (r.oldKeyValidSeconds = 604_801), {
+      from: k1,
+      to: k2,
+    });
+    expect(problemOf([tooLong])).toBeDefined();
+
+    const immediate = await signKeyRotation(
+      { ...base, expiry: 'immediate', compromisedSince: at(9), reason: 'compromised' },
+      keys,
+    );
+    const withGrace = await resigned(immediate, (r) => (r.oldKeyValidSeconds = 60), {
+      from: k1,
+      to: k2,
+    });
+    expect(problemOf([withGrace])).toBeDefined();
+  });
+});
+
 describe('a verified chain', () => {
   it('gives each key its window, start first', async () => {
     const facts = verifyKeyChain(await plannedChain(), { identity: ME });
@@ -585,28 +644,47 @@ describe('keyChainProblem, online', () => {
 });
 
 describe('a key of a verified chain, for a live artifact', () => {
-  const key = { selector: 'btps1', fingerprint: 'f', publicKey: 'p' };
+  // Its owner gave it a grace of 60 seconds, in its rotation (oldKeyValidSeconds).
+  const key = { selector: 'btps1', fingerprint: 'f', publicKey: 'p', graceSeconds: 60 };
   const now = Date.parse(at(20));
   const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
-  const problem = (k: typeof key & Record<string, string>) =>
-    keyChainSignerProblem(k, { now, retiredKeyGraceSeconds: 60 });
+  const problem = (k: typeof key & Record<string, string | number>) =>
+    keyChainSignerProblem(k, { now });
 
-  it('passes the current key, and a key retired as planned within its grace', () => {
+  it('passes the current key, and a key retired as planned within its owner’s grace', () => {
     expect(problem(key)).toBeUndefined();
     expect(problem({ ...key, validUntil: ago(60) })).toBeUndefined();
   });
 
-  it('refuses a key retired longer ago than its grace, and an expired key at once', () => {
+  it('refuses a key retired longer ago than its owner’s grace, and an expired key at once', () => {
     expect(problem({ ...key, validUntil: ago(61) })).toBe(BTP_ERROR_KEY_RETIRED);
     expect(problem({ ...key, validUntil: ago(1), compromisedSince: ago(5) })).toBe(
       BTP_ERROR_KEY_REVOKED,
     );
   });
 
-  it('is judged by the clock now when none is given', () => {
+  it('gives a key whose rotation names no grace the protocol’s day, and no checker another', () => {
+    const { graceSeconds: _none, ...plain } = key;
+    expect(keyChainSignerProblem({ ...plain, validUntil: ago(86_400) }, { now })).toBeUndefined();
+    expect(keyChainSignerProblem({ ...plain, validUntil: ago(86_401) }, { now })).toBe(
+      BTP_ERROR_KEY_RETIRED,
+    );
+  });
+
+  it('holds a retired key whatever its age for what others already took, never a compromised one', () => {
     expect(
-      keyChainSignerProblem({ ...key, validUntil: at(1) }, { retiredKeyGraceSeconds: 60 }),
-    ).toBe(BTP_ERROR_KEY_RETIRED);
+      keyChainSignerProblem({ ...key, validUntil: ago(10_000_000) }, { now, anyAge: true }),
+    ).toBeUndefined();
+    expect(
+      keyChainSignerProblem(
+        { ...key, validUntil: ago(1), compromisedSince: ago(5) },
+        { now, anyAge: true },
+      ),
+    ).toBe(BTP_ERROR_KEY_REVOKED);
+  });
+
+  it('is judged by the clock now when none is given', () => {
+    expect(keyChainSignerProblem({ ...key, validUntil: at(1) })).toBe(BTP_ERROR_KEY_RETIRED);
   });
 });
 

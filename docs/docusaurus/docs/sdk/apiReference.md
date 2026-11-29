@@ -1341,7 +1341,7 @@ Building blocks for a custom `Decrypter`. `assertFullLengthAuthTag` throws `BTP_
 | ------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MIN_RSA_KEY_BITS`                    | `2048`                               | The smallest RSA key the SDK encrypts to. `encryptRSA` refuses a smaller one with `BTP_ERROR_UNSUPPORTED_ENCRYPT`                            |
 | `DEFAULT_ALPHABET`                    | `'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'` | The characters `generateUserToken` draws from: Crockford Base32, without look-alike characters                                               |
-| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` | `300`                                | Since 1.2: the longest a key chain is trusted from a cache unless a server sets `keyChainMaxCacheSeconds`. Also from `@btps/sdk/server/core` |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` | `300`                                | Since 1.2: how long a key chain is kept when its lookup answer gives no `maxCacheSeconds`. Also from `@btps/sdk/server/core`                 |
 
 ---
 
@@ -1395,7 +1395,7 @@ Since 1.2. Who signed a transporter artifact, checked exactly as a `BtpsServer` 
 - **Not delegated:** against the sender's own key, at the artifact's selector.
 - **Delegated:** the delegation must be allowed, by the sender itself or its domain's operator. It must be attested by the operator when the sender delegates for itself, and signed by its delegator, each against their own keys. Then the artifact must be signed by the delegated agent's key.
 
-`keyResolver` finds each key in place of DNS. Without one, each key is looked up in DNS only; pass `createDefaultKeyResolver({ from })` to find a key that is not in DNS from its identity's host, as a server does ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)). With `keyChains` (`resolveKeyChain`, `retiredKeyGraceSeconds`), each key is also checked against its identity's key chain, as a server does, and one rotated away past its grace or revoked is refused (`BTP_ERROR_KEY_RETIRED`, `BTP_ERROR_KEY_REVOKED`).
+`keyResolver` finds each key in place of DNS. Without one, each key is looked up in DNS only; pass `createDefaultKeyResolver({ from })` to find a key that is not in DNS from its identity's host, as a server does ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)). With `keyChains` (`resolveKeyChain`, and `anyAge` for what others already took), each key is also checked against its identity's key chain, as a server does, and one rotated away past the grace its rotation gives, or revoked, is refused (`BTP_ERROR_KEY_RETIRED`, `BTP_ERROR_KEY_REVOKED`). The grace is the key owner's (`oldKeyValidSeconds`), never the checker's. With `anyAge`, a key rotated away as planned holds whatever its age, as for a forwarded cosignature.
 
 On success `signerKey` is the key that signed the artifact itself, the one to pass to `decryptVerify`. `BtpsAgent.openResult` uses it, so a device runs a server's signature steps and finds the sender's key as a server does. It passes no `keyChains`, so unlike a server, a device checks no key chain.
 
@@ -1451,7 +1451,7 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 
 | Export                             | Value                                       | What it is                                                                                                                                                                  |
 | ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                                     |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets the deprecated `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                      |
 | `BTPS_DNS_HOST_NAME_SPACE`         | `'_btps.host'`                              | The DNS name a domain's host record is published under: `_btps.host.<domain>`                                                                                               |
 | `BTPS_DNS_IDENTITY_NAME_SPACE`     | `'_btps.identity'`                          | The DNS name an identity's key is published under: `<selector>._btps.identity.<account>.<domain>`                                                                           |
 | `CURRENCY_CODES`                   | ISO 4217 codes                              | Every currency code a money field takes (`CurrencyCode`)                                                                                                                    |
@@ -1487,23 +1487,26 @@ export default () => createDefaultMiddleware();
 
 ### Server defaults and minimums
 
-Each is the value a `BtpsServerOptions` setting takes when it is not set, or the lowest it may be set to.
+Each is the value a `BtpsServerOptions` setting takes when it is not set, or the lowest it may be set to. Since 1.2, the values the protocol fixes for every server are here too, with no setting ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)), and so are the key rotation times: a key owner's defaults and the most it may give ([Who decides](../features/keyRotation.md#who-decides)).
 
-| Constant                                | Value   | Setting                                                                              |
-| --------------------------------------- | ------- | ------------------------------------------------------------------------------------ |
-| `DEFAULT_MAX_ARTIFACT_SIZE_KB`          | `65536` | Since 1.2: `maxArtifactSizeKb` default: 64 MB (5 MB in 1.1)                          |
-| `MIN_MAX_ARTIFACT_SIZE_KB`              | `65536` | Since 1.2: `maxArtifactSizeKb` minimum: 64 MB, what every server takes (1 MB in 1.1) |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`      | `300`   | `maxArtifactAgeSeconds` default: 5 minutes                                           |
-| `MIN_MAX_ARTIFACT_AGE_SECONDS`          | `60`    | `maxArtifactAgeSeconds` minimum: 1 minute                                            |
-| `DEFAULT_CONNECTION_TIMEOUT_MS`         | `30000` | `connectionTimeoutMs` default: 30 seconds                                            |
-| `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION`  | `32`    | `maxInFlightPerConnection` default                                                   |
-| `MIN_MAX_IN_FLIGHT_PER_CONNECTION`      | `1`     | `maxInFlightPerConnection` minimum: one request at a time                            |
-| `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`       | `2`     | Since 1.2: `maxArtifactsInFlight` default                                            |
-| `DEFAULT_MAX_ARTIFACTS_WAITING`         | `100`   | Since 1.2: `maxArtifactsWaiting` default                                             |
-| `DEFAULT_ARTIFACT_READ_GRACE_MS`        | `30000` | Since 1.2: `artifactReadGraceMs` default: 30 seconds                                 |
-| `DEFAULT_MIN_ARTIFACT_BYTES_PER_SECOND` | `65536` | Since 1.2: `minArtifactBytesPerSecond` default: 64 KB a second                       |
-| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`     | `86400` | Since 1.2: `retiredKeyGraceSeconds` default: 1 day                                   |
-| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS`   | `300`   | Since 1.2: `keyChainMaxCacheSeconds` default                                         |
+| Constant                               | Value    | Setting                                                                                                            |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `DEFAULT_MAX_ARTIFACT_SIZE_KB`         | `65536`  | Since 1.2: `maxArtifactSizeKb` default: 64 MB (5 MB in 1.1)                                                        |
+| `MIN_MAX_ARTIFACT_SIZE_KB`             | `65536`  | Since 1.2: `maxArtifactSizeKb` minimum: 64 MB, what every server takes (1 MB in 1.1)                               |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS`     | `300`    | `maxArtifactAgeSeconds` default: 5 minutes, the window every server will take (the option is deprecated since 1.2) |
+| `MIN_MAX_ARTIFACT_AGE_SECONDS`         | `60`     | `maxArtifactAgeSeconds` minimum: 1 minute                                                                          |
+| `DEFAULT_CONNECTION_TIMEOUT_MS`        | `30000`  | `connectionTimeoutMs` default: 30 seconds                                                                          |
+| `DEFAULT_MAX_IN_FLIGHT_PER_CONNECTION` | `32`     | `maxInFlightPerConnection` default                                                                                 |
+| `MIN_MAX_IN_FLIGHT_PER_CONNECTION`     | `1`      | `maxInFlightPerConnection` minimum: one request at a time                                                          |
+| `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`      | `2`      | Since 1.2: `maxArtifactsInFlight` default                                                                          |
+| `DEFAULT_MAX_ARTIFACTS_WAITING`        | `100`    | Since 1.2: `maxArtifactsWaiting` default                                                                           |
+| `ARTIFACT_READ_GRACE_MS`               | `30000`  | Since 1.2, fixed by the protocol: how long an artifact with a place may take before its pace counts: 30 seconds    |
+| `MIN_ARTIFACT_BYTES_PER_SECOND`        | `65536`  | Since 1.2, fixed by the protocol: the slowest an artifact with a place may then arrive: 64 KB a second             |
+| `MAX_CONSECUTIVE_INVALID_LINES`        | `10`     | Since 1.2, fixed by the protocol: unreadable lines in a row before a connection is answered and ended              |
+| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`    | `86400`  | Since 1.2: a rotation's `oldKeyValidSeconds` when it gives none: 1 day                                             |
+| `MAX_OLD_KEY_VALID_SECONDS`            | `604800` | Since 1.2: the most a rotation's `oldKeyValidSeconds` may be: 7 days                                               |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS`  | `300`    | Since 1.2: `keyChainCacheSeconds` default, and how long a chain is kept when its answer gives no `maxCacheSeconds` |
+| `MAX_KEY_CHAIN_CACHE_SECONDS`          | `3600`   | Since 1.2: `keyChainCacheSeconds` and `maxCacheSeconds` maximum: 1 hour                                            |
 
 Every server setting and field limit: [Limits](../protocol/specifications/limits.md).
 
@@ -1951,7 +1954,7 @@ The options, each optional:
 | `trustedTimestampRoots` | the PEM certificates whose timestamps the reader trusts                                                                                                                                                                                                                                                        |
 | `anchors`               | signing-key fingerprints the reader kept, which anchor a key chain offline                                                                                                                                                                                                                                     |
 | `operators`             | operator fingerprints the reader kept, by domain, so an operator's answer can confirm a lost key's rotation                                                                                                                                                                                                    |
-| `online`                | checks each signing key now as its identity's, by its key chain (`resolveKeyChain`, `retiredKeyGraceSeconds`), or, with no chain, by its key at the signature's selector. Since 1.2, with `keyResolver`, that key is asked of it (`verify`): `createDefaultKeyResolver({ from })` finds it as a server does, so a key not in DNS is confirmed through its host. Without it, in DNS only. `keysConfirmedOnline` reports the result |
+| `online`                | checks each signing key now as its identity's, by its key chain (`resolveKeyChain`), or, with no chain, by its key at the signature's selector. Since 1.2, with `keyResolver`, that key is asked of it (`verify`): `createDefaultKeyResolver({ from })` finds it as a server does, so a key not in DNS is confirmed through its host. Without it, in DNS only. `keysConfirmedOnline` reports the result |
 
 See [In an evidence bundle](../protocol/specifications/key-rotation.md#in-an-evidence-bundle).
 
@@ -2104,7 +2107,10 @@ signKeyRotation(
     to: { selector: string };
     at: string;
     prev: string | null;
-  } & ({ expiry?: 'planned' } | { expiry: 'immediate'; compromisedSince: string; reason: 'compromised' | 'lost' }),
+  } & (
+    | { expiry?: 'planned'; oldKeyValidSeconds?: number }
+    | { expiry: 'immediate'; compromisedSince: string; reason: 'compromised' | 'lost' }
+  ),
   keys: { from?: BTPKeyHolder; to: BTPKeyHolder },
 ): Promise<BTPKeyChainRecord>
 signKeyExpiry(expiry: Omit<BTPKeyExpiry, 'type'>, current: BTPKeyHolder): Promise<BTPKeyChainRecord>
@@ -2121,20 +2127,22 @@ keyChainProblem(
 ): string | undefined
 keyChainProblemOf(checked: BTPCheckedKeyChain, options: { fromOperator: boolean; dns: BTPKeyChainDns; now?: number; maxSkewSeconds?: number }): string | undefined
 keyAt(facts: BTPKeyChainFacts, ref: { selector?: string; fingerprint?: string }): BTPKeyChainKey | undefined
-keyChainSignerProblem(key: BTPKeyChainKey, options: { now?: number; retiredKeyGraceSeconds: number }): BTPError | undefined
+keyChainSignerProblem(key: BTPKeyChainKey, options?: { now?: number; anyAge?: boolean }): BTPError | undefined
 ```
 
 **Description:**
 Since 1.2. An identity's keys form a signed chain its host serves; see [Key rotation](../features/keyRotation.md).
 
-- `signKeyRotation`: the record of key `from` handing over to `to`. Both keys sign. A rotation with immediate expiry (the old key compromised or lost) may go without `from`'s signature; then `from.publicKey` names the lost key, and the record counts only where an anchor confirms its authority. `prev` is the previous record's `keyChainRecordHash`, `null` for the first.
+- `signKeyRotation`: the record of key `from` handing over to `to`. Both keys sign. A rotation with immediate expiry (the old key compromised or lost) may go without `from`'s signature; then `from.publicKey` names the lost key, and the record counts only where an anchor confirms its authority. `prev` is the previous record's `keyChainRecordHash`, `null` for the first. A planned rotation may give `oldKeyValidSeconds`: how long after `at` the old key still signs, a whole number from 0 to 604800 (7 days), signed into the record. Without it, receivers give the old key a day. Any other value throws `BTP_ERROR_VALIDATION`, and an immediate rotation takes none.
 - `signKeyExpiry`: a key the identity already rotated away from turns out to have been compromised. The current key signs it; nothing rotates.
 - `keyChainRecordHash`: what the next record names as `prev`: the lowercase hex SHA-256 of this record's signed object.
 - `checkKeyChain`: checks a chain once (its shape, every signature, the chain rules) along every path. Keep the result to get facts for any anchor with `keyChainFactsOf` or `keyChainProblemOf`, without checking a signature again.
 - `verifyKeyChain`: the facts about a chain, refusing nothing. `anchors` are fingerprints the reader kept; `online` says the chain came in the operator's signed answer and what DNS says (`BTPKeyChainDns`).
 - `keyChainProblem`: why a verifier online refuses a chain, or `undefined`: a chain that forks, or does not end at a key DNS publishes for an identity that publishes one, is refused.
 - `keyAt`: a key of a verified chain and its window, by fingerprint when given, else by selector.
-- `keyChainSignerProblem`: why a live artifact signed by this key is refused now: `BTP_ERROR_KEY_REVOKED` for an expired key, `BTP_ERROR_KEY_RETIRED` for one rotated away as planned more than `retiredKeyGraceSeconds` ago. A server runs this on every arrival.
+- `keyChainSignerProblem`: why a live artifact signed by this key is refused now: `BTP_ERROR_KEY_REVOKED` for an expired key, `BTP_ERROR_KEY_RETIRED` for one rotated away as planned longer ago than its grace: its `graceSeconds` (the rotation's `oldKeyValidSeconds`), else `DEFAULT_RETIRED_KEY_GRACE_SECONDS`. The grace is the key owner's; the caller gives none. `anyAge` lets a key rotated away as planned hold whatever its age, for what others already took (a forwarded cosignature); an expired key is still refused. A server runs this on every arrival.
+
+How long others may keep the chains of your own identities is a server option, `keyChainCacheSeconds` (default 300, at most 3600), which the server gives as `maxCacheSeconds` on each lookup answer that carries a chain ([BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)).
 
 ---
 
@@ -2787,7 +2795,7 @@ const BTP_ERROR_KEY_RETIRED: BTPError;
 ```
 
 **Description:**
-Since 1.2. An artifact signed by a key its identity rotated away from as planned, longer ago than the receiver's `retiredKeyGraceSeconds`. A stale key: sign again with the current one. See [Key Rotation](../protocol/specifications/key-rotation.md).
+Since 1.2. An artifact signed by a key its identity rotated away from as planned, longer ago than its owner's grace (the rotation's `oldKeyValidSeconds`, or 1 day). A stale key: sign again with the current one. See [Key Rotation](../protocol/specifications/key-rotation.md).
 
 **Properties:**
 
@@ -2821,7 +2829,7 @@ const BTP_ERROR_ARTIFACT_TIME_WINDOW: BTPError;
 ```
 
 **Description:**
-Error constant for a signed artifact whose `issuedAt` is outside the receiving server's time window (`maxArtifactAgeSeconds`, see [BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)). The server sends it with its window appended to the message and keeps the connection open. A genuine sender signs the artifact again, with a new `issuedAt`.
+Error constant for a signed artifact whose `issuedAt` is outside the receiving server's time window (300 seconds, or the deprecated `maxArtifactAgeSeconds` where a server still sets it, see [BtpsServerOptions](./typesAndInterfaces.md#btpsserveroptions)). The server sends it with its window appended to the message and keeps the connection open. A genuine sender signs the artifact again, with a new `issuedAt`.
 
 **Properties:**
 

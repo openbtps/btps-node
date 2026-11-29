@@ -387,7 +387,7 @@ class DatabaseIdentityStore extends AbstractIdentityStore<BTPIdentityRecord> {
 2. **SaaS Platform**: Publishes the platform's new keys in DNS under a new selector
 3. **User Keys**: Rotated through identity store updates, a new key record under a new selector
 4. **Selector Management**: A selector names one key for the life of the identity, never reused
-5. **During transition**: A key rotated away as planned is taken for `retiredKeyGraceSeconds` (a day by default); an expired one is refused at once
+5. **During transition**: A key rotated away as planned is taken for the grace its rotation gives (`oldKeyValidSeconds`, a day by default); an expired one is refused at once
 
 ### Key Lifecycle
 

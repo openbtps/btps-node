@@ -118,7 +118,8 @@ import {
 } from '@core/delegation/verifyTransporterSignature.js';
 import { cosignaturesProblem } from '@core/trust/cosignatures.js';
 import { createDefaultKeyResolver, type BtpsKeyResolver } from '@core/crypto/keyResolver.js';
-import { resolveKeyChainMaxCacheSeconds, resolveRetiredKeyGraceSeconds } from './libs/keyChains.js';
+import { resolveKeyChainCacheSeconds } from './libs/keyChains.js';
+import { DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS } from '@core/trust/keyChainTimes.js';
 import { resolveMaxArtifactSizeKb } from './libs/artifactSizeGuard.js';
 import {
   artifactTimeWindowError,
@@ -126,7 +127,7 @@ import {
 } from './libs/artifactTimeWindow.js';
 import { resolveConnectionTimeoutMs } from './libs/connectionTimeout.js';
 import {
-  resolveMaxConsecutiveInvalidLines,
+  MAX_CONSECUTIVE_INVALID_LINES,
   resolveMaxInFlightPerConnection,
 } from './libs/inFlightLimit.js';
 import {
@@ -134,7 +135,7 @@ import {
   type BTPArrivalLeave,
   type BtpsArrivalGate,
 } from './libs/arrivalGate.js';
-import { resolveReadPace } from './libs/readPace.js';
+import { ARTIFACT_READ_GRACE_MS, MIN_ARTIFACT_BYTES_PER_SECOND } from './libs/readPace.js';
 import {
   attachmentLimitProblem,
   resolveAttachmentLimits,
@@ -205,15 +206,14 @@ export class BtpsServer {
   private readonly maxInFlightPerConnection: number;
   /** Since 1.2: places for artifacts across every connection (`maxArtifactsInFlight`). */
   private readonly arrivals: BtpsArrivalGate;
-  /** Since 1.2: how fast an artifact with a place must arrive (`minArtifactBytesPerSecond`). */
-  private readonly readPace: { graceMs: number; minBytesPerSecond: number };
   /** Since 1.2: how many attachments a document this server reads may carry, by type. */
   private readonly attachmentLimits: BTPResolvedAttachmentLimits;
-  private readonly maxConsecutiveInvalidLines: number;
   private readonly maxArtifactAgeSeconds: number;
   private readonly keyResolver?: BtpsKeyResolver;
   /** Since 1.2: how a sender's, a delegator's and an attestor's key is checked against its key chain. */
   private readonly keyChains: BTPKeyChainCheck;
+  /** Since 1.2: how long others may keep this server's identities' key chains (`keyChainCacheSeconds`). */
+  private readonly keyChainCacheSeconds: number;
   /** Since 1.2: what `on(…)` tells its listeners, apart from the artifact handlers. */
   private readonly events = new EventEmitter();
   /** Each connection's last answer, which the next waits for while it is signed. */
@@ -245,33 +245,28 @@ export class BtpsServer {
       options.maxInFlightPerConnection,
     );
     this.arrivals = resolveArrivalGate(options.maxArtifactsInFlight, options.maxArtifactsWaiting);
-    this.readPace = resolveReadPace(options.artifactReadGraceMs, options.minArtifactBytesPerSecond);
     this.attachmentLimits = resolveAttachmentLimits(options.maxAttachments, 'receive');
-    this.maxConsecutiveInvalidLines = resolveMaxConsecutiveInvalidLines(
-      options.maxConsecutiveInvalidLines,
-    );
     this.maxArtifactAgeSeconds = resolveMaxArtifactAgeSeconds(options.maxArtifactAgeSeconds);
     // Since 1.2: every arrival's keys are checked against their identity's key
     // chain, asked of its host as this server's identity, unless the resolver
     // gives chains itself. Without a resolver, a key not in DNS is asked of
     // its identity's host, as this server, as an encryption key is.
-    const keyChainMaxCacheSeconds = resolveKeyChainMaxCacheSeconds(options.keyChainMaxCacheSeconds);
-    const ownResolver = createDefaultKeyResolver({
-      from: options.serverIdentity.identity,
-      keyChainMaxCacheSeconds,
-    });
+    // How long a chain is kept is its owner's (its host's maxCacheSeconds), and how long a
+    // rotated-away key still signs is its owner's too (oldKeyValidSeconds): never set here.
+    const ownResolver = createDefaultKeyResolver({ from: options.serverIdentity.identity });
     this.keyResolver = options.keyResolver ?? ownResolver;
     const chains = options.keyResolver?.resolveKeyChain ? options.keyResolver : ownResolver;
     this.keyChains = {
       resolveKeyChain: (identity) =>
         chains.resolveKeyChain?.(identity) ??
         Promise.resolve({ status: 'unavailable', reason: 'no key chain lookup' }),
-      retiredKeyGraceSeconds: resolveRetiredKeyGraceSeconds(options.retiredKeyGraceSeconds),
       maxSkewSeconds: this.maxArtifactAgeSeconds,
-      // A chain's signatures are checked once per window, not on every arrival.
+      // A chain's signatures are checked once per window while its records are the same, not on
+      // every arrival: whether they are the same is the resolver's to say, as its owner allows.
       checked: new Map(),
-      checkedForSeconds: keyChainMaxCacheSeconds,
+      checkedForSeconds: DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS,
     };
+    this.keyChainCacheSeconds = resolveKeyChainCacheSeconds(options.keyChainCacheSeconds);
     // Since 1.2 every answer is signed, and without a selector no one could check one.
     if (!options.serverIdentity.selector) {
       throw new BTPErrorException({
@@ -444,11 +439,12 @@ export class BtpsServer {
       // An artifact arriving slower than the server takes is cut off, and its place, the last
       // taken, freed: a peer cannot hold one by sending a byte at a time. Nothing more is waited for.
       pace: {
-        ...this.readPace,
+        graceMs: ARTIFACT_READ_GRACE_MS,
+        minBytesPerSecond: MIN_ARTIFACT_BYTES_PER_SECOND,
         onTooSlow: () => {
           places.pop()?.();
           const error = new BTPErrorException(BTP_ERROR_SOCKET_TIMEOUT, {
-            cause: `the artifact arrived slower than ${this.readPace.minBytesPerSecond} bytes a second`,
+            cause: `the artifact arrived slower than ${MIN_ARTIFACT_BYTES_PER_SECOND} bytes a second`,
             meta: { remoteAddress: socket.remoteAddress },
           });
           const { reqCtx, resCtx } = createContexts();
@@ -581,7 +577,7 @@ export class BtpsServer {
         if (parseError || !data) {
           const errorToSend = parseError ?? BTP_ERROR_INVALID_JSON;
           invalidInARow++;
-          if (invalidInARow >= this.maxConsecutiveInvalidLines) {
+          if (invalidInARow >= MAX_CONSECUTIVE_INVALID_LINES) {
             return this.handleOnSocketError(
               new BTPErrorException(errorToSend),
               { req: parseReq as BTPRequestCtx<'before', 'onError'>, res: parseRes },
@@ -792,10 +788,15 @@ export class BtpsServer {
         };
     if (!restRecord) return this.sendBtpsError(res.socket, BTP_ERROR_IDENTITY_NOT_FOUND, res.reqId);
     // Since 1.2, to a 1.2.0 lookup: the answer names its identity, so it cannot
-    // be taken for another's, and carries the key chain when asked.
+    // be taken for another's, and carries the key chain when asked, with how long
+    // its asker may keep it: this server's to say, of its own identities.
     const document: BTPIdentityResDoc = isVersionBelow(artifact.version, '1.2.0')
       ? restRecord
-      : { ...restRecord, identity, ...(keyChain && { keyChain }) };
+      : {
+          ...restRecord,
+          identity,
+          ...(keyChain && { keyChain, maxCacheSeconds: this.keyChainCacheSeconds }),
+        };
     const data: BTPServerResponse = {
       ...this.prepareBtpsResponse({ ok: true, message: 'success', code: 200 }, res.reqId),
       type: 'btps_response',
@@ -1344,9 +1345,7 @@ export class BtpsServer {
       async (identity, selector, _fingerprint, forwarded) => {
         // A forwarded cosignature's key by its history: rotated away as planned still holds; compromised never does.
         const keyChains =
-          forwarded && this.keyChains
-            ? { ...this.keyChains, retiredKeyGraceSeconds: Infinity }
-            : this.keyChains;
+          forwarded && this.keyChains ? { ...this.keyChains, anyAge: true } : this.keyChains;
         const { key } = await checkedSignatureKey(identity, selector, this.keyResolver, keyChains);
         return key;
       },

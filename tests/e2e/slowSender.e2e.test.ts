@@ -24,6 +24,11 @@ import {
 } from './harness.js';
 
 vi.mock('dns/promises', async () => (await import('./zone.js')).dnsModule);
+// The protocol's pace (30 s of grace, then 64 KB/s), shortened for the test: a second, then 1 KB/s.
+vi.mock('../../src/server/libs/readPace.js', () => ({
+  ARTIFACT_READ_GRACE_MS: 1000,
+  MIN_ARTIFACT_BYTES_PER_SECOND: 1024,
+}));
 
 describe('a sender that trickles', () => {
   const hosts: Provider[] = [];
@@ -33,13 +38,9 @@ describe('a sender that trickles', () => {
 
   beforeAll(async () => {
     const vendorHost = await startProvider('trickle-vendor.test');
-    // One place, so a peer holding it would hold the whole server; a short grace for the test.
+    // One place, so a peer holding it would hold the whole server.
     receiver = await startProvider('trickle-receiver.test', {
-      server: {
-        maxArtifactsInFlight: 1,
-        artifactReadGraceMs: 1000,
-        minArtifactBytesPerSecond: 1024,
-      },
+      server: { maxArtifactsInFlight: 1 },
     });
     hosts.push(vendorHost, receiver);
     vendor = await addUser(vendorHost, 'billing');

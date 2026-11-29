@@ -27,7 +27,7 @@ BTPS is a protocol with rules and options: it refuses what breaks the rules, and
 Before an artifact reaches your handler, `BtpsServer` refuses:
 
 - a signature that does not match the content, or a key that is not the one the sender publishes, so altered, redirected and spoofed artifacts never arrive;
-- an artifact signed outside the time window (5 minutes by default, `maxArtifactAgeSeconds`);
+- an artifact signed outside the time window (300 seconds, that is 5 minutes);
 - an artifact without an active trust, and one sent in the clear over a trust that requires encryption;
 - since 1.2, a key its identity's key chain retired or revoked, and what a trust's permissions do not allow;
 - an address with a second separator or a `:`;

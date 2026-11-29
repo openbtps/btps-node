@@ -53,13 +53,13 @@ const publish = (selector: string, keys: Record<string, string>) =>
     throw Object.assign(new Error(`queryTxt ENOTFOUND ${name}`), { code: 'ENOTFOUND' });
   });
 
-const chainOf = (lookup: BTPKeyChainLookup, grace = 3600): BTPKeyChainCheck => ({
+const chainOf = (lookup: BTPKeyChainLookup): BTPKeyChainCheck => ({
   resolveKeyChain: async () => lookup,
-  retiredKeyGraceSeconds: grace,
 });
 const found = (records: BTPKeyChainRecord[]): BTPKeyChainLookup => ({ status: 'chain', records });
 
-const rotated = (at: string, immediate = false) => {
+/** A rotation away from btps1 at `at`; planned with its owner's grace, `grace` seconds, unless immediate. */
+const rotated = (at: string, immediate = false, grace = 3600) => {
   const rotation = { identity: ME, from: { selector: 'btps1' }, to: { selector: 'btps2' }, at };
   return signKeyRotation(
     immediate
@@ -70,7 +70,7 @@ const rotated = (at: string, immediate = false) => {
           compromisedSince: at,
           reason: 'compromised',
         }
-      : { ...rotation, prev: null },
+      : { ...rotation, prev: null, oldKeyValidSeconds: grace },
     { from: { pemFiles: k1 }, to: { pemFiles: k2 } },
   );
 };
@@ -107,19 +107,22 @@ describe("a signing key, checked against its identity's key chain", () => {
   });
 
   it("is the chain's current key, and a retired key within its grace", async () => {
-    const chain = chainOf(found([await rotated(minutesAgo(10))]), 3600);
+    const chain = chainOf(found([await rotated(minutesAgo(10), false, 3600)]));
     expect((await check('btps2', chain)).key).toBe(k2.publicKey.trim());
     expect((await check('btps1', chain)).key).toBe(k1.publicKey.trim());
   });
 
   it('refuses a key retired longer ago than the grace, though DNS still has it', async () => {
-    const { error } = await check('btps1', chainOf(found([await rotated(minutesAgo(10))]), 60));
+    const { error } = await check(
+      'btps1',
+      chainOf(found([await rotated(minutesAgo(10), false, 60)])),
+    );
     expect(error?.code).toBe(BTP_ERROR_KEY_RETIRED.code);
   });
 
   it('refuses an expired key with no grace: rotated with immediate expiry, or by an expiry record', async () => {
     const immediate = await rotated(minutesAgo(1), true);
-    expect((await check('btps1', chainOf(found([immediate]), 3600))).error?.code).toBe(
+    expect((await check('btps1', chainOf(found([immediate])))).error?.code).toBe(
       BTP_ERROR_KEY_REVOKED.code,
     );
 
@@ -135,7 +138,7 @@ describe("a signing key, checked against its identity's key chain", () => {
       },
       { pemFiles: k2 },
     );
-    expect((await check('btps1', chainOf(found([planned, expiry]), 3600))).error?.code).toBe(
+    expect((await check('btps1', chainOf(found([planned, expiry])))).error?.code).toBe(
       BTP_ERROR_KEY_REVOKED.code,
     );
   });
@@ -232,7 +235,7 @@ describe('an arriving artifact, checked against its sender’s key chain', () =>
       ...unsigned,
       signature: signBtpPayload(unsigned, k1),
     } as BTPTransporterArtifact;
-    const chain = chainOf(found([await rotated(minutesAgo(10))]), 60);
+    const chain = chainOf(found([await rotated(minutesAgo(10), false, 60)]));
 
     const { isValid, error } = await verifyTransporterSignature(artifact, undefined, chain);
 
