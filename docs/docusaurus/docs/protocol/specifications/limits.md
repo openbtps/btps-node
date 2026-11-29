@@ -399,9 +399,26 @@ default and at least 1 MB), and `maxArtifactsInFlight` is 2 by default (in
 | `artifactReadGraceMs`        | 30,000 (30 s)     | 1,000     | since 1.2: how long an artifact with a place may take before its pace counts                     |
 | `minArtifactBytesPerSecond`  | 65,536 (64 KB/s)  | 1,024     | since 1.2: the slowest an artifact with a place may arrive, in bytes a second                    |
 | `maxConsecutiveInvalidLines` | 10                | 1         | since 1.2: how many lines in a row one connection may send that the server cannot read           |
-| `retiredKeyGraceSeconds`     | 86,400 (1 day)    | 0         | since 1.2: how long a key rotated away as planned still signs (see Key Rotation)                 |
-| `keyChainMaxCacheSeconds`    | 300 (5 minutes)   | 0         | since 1.2: the longest a key chain is trusted from a cache: the worst-case revocation delay      |
+| `keyChainCacheSeconds`       | 300 (5 minutes)   | 0         | since 1.2: how long others may keep this server's own identities' key chains, at most 3,600      |
 | `maxAttachments`             | 20 of each type   | 20        | since 1.2: attachments in a `1.2.0` document, by type, at most 1,000 (see Attachments)           |
+
+`keyChainCacheSeconds` is the one setting here about what others do: the
+server gives it as `maxCacheSeconds` on each `1.2.0` identity-lookup answer
+that carries a key chain. A value above 3,600 is warned about and used as
+3,600; a negative or fractional one is warned about, and the default used.
+
+### Key rotation times
+
+Since 1.2, a key's owner sets how long its old key still signs and how long
+others keep its chain. No receiver sets either (see
+[Who decides the times](./key-rotation.md#who-decides-the-times)).
+
+| Constant                              | Value            | What it is                                                                                                 |
+| ------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `DEFAULT_RETIRED_KEY_GRACE_SECONDS`   | 86,400 (1 day)   | the grace of a key rotated away as planned, when its rotation gives no `oldKeyValidSeconds`                |
+| `MAX_OLD_KEY_VALID_SECONDS`           | 604,800 (7 days) | the most a rotation's `oldKeyValidSeconds` may be                                                          |
+| `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` | 300 (5 minutes)  | how long a chain is kept when its answer gives no `maxCacheSeconds`; the default of `keyChainCacheSeconds` |
+| `MAX_KEY_CHAIN_CACHE_SECONDS`         | 3,600 (1 hour)   | the most `maxCacheSeconds` may be: the worst-case delay for a revocation to reach receivers                |
 
 ### Requests in flight
 

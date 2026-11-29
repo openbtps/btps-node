@@ -35,6 +35,7 @@ import {
 import type { BTPError } from '@core/error/types.js';
 import { BtpKeyChainSchema } from '@core/server/schemas/keyChainSchema.js';
 import { sameIdentity } from '@core/server/schemas/helpers.js';
+import { DEFAULT_RETIRED_KEY_GRACE_SECONDS, MAX_OLD_KEY_VALID_SECONDS } from './keyChainTimes.js';
 import { base64ToPem, pemToBase64 } from '@core/utils/index.js';
 import type {
   BTPKeyChainDns,
@@ -89,11 +90,20 @@ export const signKeyRotation = async (
     at: string;
     prev: string | null;
   } & (
-    | { expiry?: 'planned' }
+    | { expiry?: 'planned'; oldKeyValidSeconds?: number }
     | { expiry: 'immediate'; compromisedSince: string; reason: BTPKeyExpiryReason }
   ),
   keys: { from?: BTPKeyHolder; to: BTPKeyHolder },
 ): Promise<BTPKeyChainRecord> => {
+  const grace = rotation.expiry === 'immediate' ? undefined : rotation.oldKeyValidSeconds;
+  if (
+    grace !== undefined &&
+    (!Number.isInteger(grace) || grace < 0 || grace > MAX_OLD_KEY_VALID_SECONDS)
+  ) {
+    throw new BTPErrorException(BTP_ERROR_VALIDATION, {
+      cause: `oldKeyValidSeconds is a whole number of seconds from 0 to ${MAX_OLD_KEY_VALID_SECONDS}`,
+    });
+  }
   if (!keys.from && rotation.expiry !== 'immediate') {
     throw new BTPErrorException(BTP_ERROR_VALIDATION, {
       cause: "only a rotation with immediate expiry goes without the old key's signature",
@@ -123,7 +133,7 @@ export const signKeyRotation = async (
           compromisedSince: rotation.compromisedSince,
           reason: rotation.reason,
         }
-      : { expiry: 'planned' }),
+      : { expiry: 'planned', ...(grace !== undefined && { oldKeyValidSeconds: grace }) }),
   };
   return {
     rotation: signed,
@@ -274,6 +284,9 @@ const walk = (nodes: BTPKeyChainNode[]): BTPKeyChainPath | string => {
       const left = keys.at(-1)!;
       left.validUntil = rotation.at;
       left.rotatedAway = rotation.expiry;
+      if (rotation.expiry === 'planned' && rotation.oldKeyValidSeconds !== undefined) {
+        left.graceSeconds = rotation.oldKeyValidSeconds;
+      }
       if (rotation.expiry === 'immediate') {
         Object.assign(left, {
           compromisedSince: rotation.compromisedSince,
@@ -533,15 +546,19 @@ export const keyAt = (
  * Since 1.2: why a live artifact signed by this key of a verified chain is
  * refused now, or undefined. Expired (a rotation with immediate expiry, or an
  * expiry record): `BTP_ERROR_KEY_REVOKED`, whatever the artifact's own time
- * says. Rotated away as planned more than `retiredKeyGraceSeconds` ago:
- * `BTP_ERROR_KEY_RETIRED`. The current key, and a key within its grace, pass.
+ * says. Rotated away as planned longer ago than its grace: `BTP_ERROR_KEY_RETIRED`.
+ * Its grace is what its owner's rotation says (`oldKeyValidSeconds`), the protocol's
+ * DEFAULT_RETIRED_KEY_GRACE_SECONDS without it; never the checker's to set. `anyAge` is for
+ * what a key signed and others already took, such as a forwarded cosignature: a key rotated
+ * away as planned still holds for it. The current key, and a key within its grace, pass.
  */
 export const keyChainSignerProblem = (
   key: BTPKeyChainKey,
-  options: { now?: number; retiredKeyGraceSeconds: number },
+  options: { now?: number; anyAge?: boolean } = {},
 ): BTPError | undefined => {
   if (key.compromisedSince !== undefined) return BTP_ERROR_KEY_REVOKED;
-  if (key.validUntil === undefined) return undefined;
+  if (key.validUntil === undefined || options.anyAge) return undefined;
+  const grace = key.graceSeconds ?? DEFAULT_RETIRED_KEY_GRACE_SECONDS;
   const retiredFor = (options.now ?? Date.now()) - Date.parse(key.validUntil);
-  return retiredFor > options.retiredKeyGraceSeconds * 1000 ? BTP_ERROR_KEY_RETIRED : undefined;
+  return retiredFor > grace * 1000 ? BTP_ERROR_KEY_RETIRED : undefined;
 };

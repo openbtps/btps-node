@@ -271,6 +271,7 @@ Response to identity lookup requests:
 
 - **identity**: The identity it answers for. A 1.2 client refuses a `1.2.0` answer that does not name the identity it asked about
 - **keyChain**: The identity's [key chain](./key-rotation.md), when the lookup asked for it (`keyChain: true`)
+- **maxCacheSeconds**: With `keyChain`: how long the asker may keep the chain, in seconds, a whole number from 0 to 3600. The owner's host sets it (`keyChainCacheSeconds`, default 300); an answer without it is kept for 300 seconds. See [Who decides the times](./key-rotation.md#who-decides-the-times)
 
 ### 4. Created Document (`BTPCreatedResDoc`)
 

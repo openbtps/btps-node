@@ -14,7 +14,7 @@ slug: key-rotation
 
 | What                         | How                                                                                                                       |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **A planned rotation**       | the old key and the new one both sign it. The old key is taken for `retiredKeyGraceSeconds` (a day), then refused         |
+| **A planned rotation**       | the old key and the new one both sign it. The old key is taken for the grace the record gives it (a day), then refused    |
 | **A compromised key**        | rotated with immediate expiry, from when it was compromised (`compromisedSince`): refused at once, whatever DNS still has |
 | **A lost key**               | the new key alone signs; its rotation counts once the operator or DNS confirms it                                         |
 | **A compromise found later** | an expiry record, signed by the current key, expires a key the identity already left                                      |
@@ -22,6 +22,19 @@ slug: key-rotation
 | **Evidence**                 | a bundle keeps each signer's chain, so a reader sees when each key was valid, years later                                 |
 
 **Nothing changes until an identity rotates.** An identity that never rotated has no chain, and its key is checked as it is found: in DNS, as in 1.1, or, when DNS has no record for it, from its host ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)).
+
+## Who decides
+
+A key's owner decides how long its old key still signs, and how long others may keep its chain. A receiving server never sets either for someone else's key. So the same artifact is taken, or refused, the same way everywhere.
+
+| What                                         | Who says it      | Where                                                                   | Default       | Range       |
+| -------------------------------------------- | ---------------- | ----------------------------------------------------------------------- | ------------- | ----------- |
+| How long a key rotated away as planned signs | the key's owner  | `oldKeyValidSeconds` in the planned rotation record, signed with it     | 86400 (a day) | 0 to 604800 |
+| How long others may keep the chain           | the owner's host | `maxCacheSeconds` on each identity-lookup answer that carries the chain | 300           | 0 to 3600   |
+
+The owner's host sets the second with the server option `keyChainCacheSeconds` ([On the owner's server](#on-the-owners-server)).
+
+A key rotated with immediate expiry gets no grace: its record cannot carry `oldKeyValidSeconds`. The longest a revocation takes to reach receivers is the owner's cache time: an hour at most. An identity with no chain is checked by DNS, as in 1.1, and its owner controls that through its DNS records and their time-to-live.
 
 ## The flow
 
@@ -39,7 +52,7 @@ sequenceDiagram
     P-->>R: the chain, in the operator's signed answer
     R->>D: does DNS publish the chain's last key?
     R->>R: btps1 was rotated away within the grace: taken
-    Note over R: past retiredKeyGraceSeconds: BTP_ERROR_KEY_RETIRED
+    Note over R: past the rotation's grace: BTP_ERROR_KEY_RETIRED
     P->>D: after the grace, retire btps1's record
 ```
 
@@ -133,6 +146,7 @@ export async function rotate(
       to: { selector: to.selector }, // a new selector, never one the identity used before
       at: new Date().toISOString(),
       prev: last ? keyChainRecordHash(last) : null,
+      oldKeyValidSeconds: 300, // optional: the old key still signs for 5 minutes after `at`
     },
     { from: { pemFiles: from.keys }, to: { pemFiles: to.keys } },
   );
@@ -140,6 +154,8 @@ export async function rotate(
   return [...chain, record];
 }
 ```
+
+`oldKeyValidSeconds` is the old key's grace, signed into the record: every receiver applies it. Leave it out for the protocol's default, a day. It is a whole number from 0 to 604800 (7 days); any other value throws `BTP_ERROR_VALIDATION`. Give enough time for what the old key already signed to arrive.
 
 A key held in a KMS signs as `{ signer }` instead of `{ pemFiles }`, without leaving it.
 
@@ -212,17 +228,22 @@ From then on a 1.2 server refuses the old key at once (`BTP_ERROR_KEY_REVOKED`),
 
 ### On the receiving server
 
-Nothing to write: a 1.2 server asks the sender's host for its chain and checks each key against it. Two options set how:
+Nothing to write: a 1.2 server asks the sender's host for its chain and checks each key against it. It applies the grace each rotation gives, and keeps each chain as long as its answer's `maxCacheSeconds` says. Neither is a receiver's option ([Who decides](#who-decides)).
+
+A `keyResolver` that gives chains itself (`resolveKeyChain`) keeps each no longer than its answer's `maxCacheSeconds` (300 when the answer has none, never over 3600). It may keep it less.
+
+### On the owner's server
+
+One option says how long others may keep the key chains of your server's own identities:
 
 ```ts
 const server = new BtpsServer({
   // ...
-  retiredKeyGraceSeconds: 86_400, // how long a key rotated away as planned still signs
-  keyChainMaxCacheSeconds: 300, // the longest a chain is kept, so a revoked key is refused within it
+  keyChainCacheSeconds: 300, // others keep your chains this long: the longest a revocation takes to reach them
 });
 ```
 
-A `keyResolver` that gives chains itself (`resolveKeyChain`) keeps each no longer than `keyChainMaxCacheSeconds`.
+The server puts it on every 1.2.0 identity-lookup answer that carries a chain, as `maxCacheSeconds`. The default is 300, the most 3600. A value above 3600 is warned about and used as 3600. A negative or fractional value is warned about and the default used. Neither stops the server. A shorter time spreads a revocation faster; a longer one means fewer lookups of your host.
 
 ### Delete an old private key
 
@@ -257,7 +278,7 @@ export async function sidecarsFor(
 
 | Code                       | Status | Who refuses | When                                                                                   |
 | -------------------------- | ------ | ----------- | -------------------------------------------------------------------------------------- |
-| `BTP_ERROR_KEY_RETIRED`    | 401    | the server  | a key rotated away as planned, past `retiredKeyGraceSeconds`                           |
+| `BTP_ERROR_KEY_RETIRED`    | 401    | the server  | a key rotated away as planned, past its rotation's `oldKeyValidSeconds` (or a day)     |
 | `BTP_ERROR_KEY_REVOKED`    | 401    | the server  | an expired key, at once, whatever the artifact's own time says                         |
 | `BTP_ERROR_RESOLVE_PUBKEY` | 401    | the server  | no key of the chain, a chain that fails its checks, or a chain not ending at a DNS key |
 

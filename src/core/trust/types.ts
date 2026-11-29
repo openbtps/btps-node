@@ -126,7 +126,15 @@ export type BTPKeyRotation = {
   /** SHA-256 of the previous record's signed object, lowercase hex; null on the first record only */
   prev: string | null;
 } & (
-  | { expiry: 'planned' }
+  | {
+      expiry: 'planned';
+      /**
+       * Since 1.2, optional: how long, after `at`, `from` still signs for anyone, for what was
+       * already on its way. The owner's to say, 0 to MAX_OLD_KEY_VALID_SECONDS (7 days); without
+       * it, DEFAULT_RETIRED_KEY_GRACE_SECONDS (1 day).
+       */
+      oldKeyValidSeconds?: number;
+    }
   | { expiry: 'immediate'; compromisedSince: string; reason: BTPKeyExpiryReason }
 );
 
@@ -161,6 +169,8 @@ export type BTPKeyChainKey = {
   validUntil?: string;
   /** How it was rotated away, if it was */
   rotatedAway?: 'planned' | 'immediate';
+  /** Rotated away as planned: how long after `validUntil` it still signs, as its rotation says */
+  graceSeconds?: number;
   /** Set by a rotation with immediate expiry, or by an expiry record */
   compromisedSince?: string;
   reason?: BTPKeyExpiryReason;
@@ -193,7 +203,13 @@ export type BTPKeyChainDns = { kind: 'hostOnly' } | { kind: 'published'; fingerp
  *   its time, the identity it names): refused, never taken for unavailable.
  */
 export type BTPKeyChainLookup =
-  | { status: 'chain'; records: BTPKeyChainRecord[]; answer?: BTPServerResponse }
+  | {
+      status: 'chain';
+      records: BTPKeyChainRecord[];
+      answer?: BTPServerResponse;
+      /** Since 1.2: how long its owner's host lets it be kept, as its signed answer says */
+      maxCacheSeconds?: number;
+    }
   | { status: 'unavailable'; reason: string }
   | { status: 'invalid'; reason: string };
 

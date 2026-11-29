@@ -1084,7 +1084,13 @@ export class BtpsClient {
       },
     );
     if (asked.kind === 'answer') {
-      return { status: 'chain', records: asked.document.keyChain ?? [], answer: asked.response };
+      const { keyChain, maxCacheSeconds } = asked.document;
+      return {
+        status: 'chain',
+        records: keyChain ?? [],
+        answer: asked.response,
+        ...(maxCacheSeconds !== undefined && { maxCacheSeconds }),
+      };
     }
     const { message, cause } = asked.error;
     const reason = typeof cause === 'string' ? `${message}: ${cause}` : message;

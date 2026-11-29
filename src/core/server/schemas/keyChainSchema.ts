@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { BTPS_FIELD_LIMITS } from '../constants/limits.js';
 import { BtpSignatureSchema, identitySchema } from './shared.js';
 import { boundedArray } from './bounded.js';
+import { MAX_OLD_KEY_VALID_SECONDS } from '@core/trust/keyChainTimes.js';
 
 const { keyChain: LIMITS } = BTPS_FIELD_LIMITS;
 
@@ -47,11 +48,21 @@ export const BtpKeyRotationSchema = z
     expiry: z.enum(['planned', 'immediate']),
     compromisedSince: time.optional(),
     reason: reason.optional(),
+    // Since 1.2: the owner's grace for its old key, on a planned rotation only.
+    oldKeyValidSeconds: z.number().int().min(0).max(MAX_OLD_KEY_VALID_SECONDS).optional(),
     prev: sha256Hex.nullable(),
   })
   .strict()
   .superRefine((rotation, ctx) => {
     const immediate = rotation.expiry === 'immediate';
+    if (immediate && rotation.oldKeyValidSeconds !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['oldKeyValidSeconds'],
+        message:
+          'oldKeyValidSeconds is on a planned rotation only: a compromised key keeps no grace',
+      });
+    }
     for (const field of ['compromisedSince', 'reason'] as const) {
       if ((rotation[field] !== undefined) !== immediate) {
         ctx.addIssue({

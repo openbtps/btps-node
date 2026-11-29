@@ -204,13 +204,7 @@ export function loadVectorSet(dir) {
   }
   requireFields(VECTOR_FILES.keyRotationSigners, set.keyRotationSigners, ['cases']);
   for (const c of set.keyRotationSigners.cases) {
-    requireFields(VECTOR_FILES.keyRotationSigners, c, [
-      'name',
-      'key',
-      'now',
-      'retiredKeyGraceSeconds',
-      'expect',
-    ]);
+    requireFields(VECTOR_FILES.keyRotationSigners, c, ['name', 'key', 'now', 'expect']);
   }
   requireFields(VECTOR_FILES.manifest, set.manifest, ['hashAlgorithm', 'files']);
 

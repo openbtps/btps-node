@@ -457,7 +457,6 @@ describe('an evidence bundle checked online', () => {
   const online = (chains: Record<string, BTPKeyChainLookup>) => ({
     resolveKeyChain: async (identity: string): Promise<BTPKeyChainLookup> =>
       chains[identity] ?? { status: 'unavailable', reason: 'a 1.1 host' },
-    retiredKeyGraceSeconds: 0,
   });
   const bundleOf = async () => {
     const { agreement, cosignatures, statements } = await signed();

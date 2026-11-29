@@ -4863,40 +4863,53 @@ export function keyRotation(keys) {
  * BTPS 1.2 key rotation, live: whether a verifier takes an artifact signed by
  * a key of a verified chain, now. The current key, and a key rotated away as
  * planned within its grace, are taken; past the grace, `BTP_ERROR_KEY_RETIRED`;
- * an expired key, whatever the time, `BTP_ERROR_KEY_REVOKED`.
+ * an expired key, whatever the time, `BTP_ERROR_KEY_REVOKED`. The grace is the
+ * key's owner's (its rotation's `oldKeyValidSeconds`, carried as the key's
+ * `graceSeconds`), 1 day when it names none; never the verifier's.
  */
 export function keyRotationSigners() {
   const NOW = '2026-12-01T00:00:00.000Z';
   const before = (seconds) => new Date(Date.parse(NOW) - seconds * 1000).toISOString();
   const key = { selector: 'btps1', fingerprint: 'not-checked-here', publicKey: 'not-checked-here' };
-  const signer = (name, more, grace, expect) => ({
+  const signer = (name, more, expect) => ({
     name,
     key: { ...key, ...more },
     now: Date.parse(NOW),
-    retiredKeyGraceSeconds: grace,
     expect,
   });
   return {
     description:
-      "Key rotation, live (since 1.2): give `key` (a key of a verified chain, with its window), `now` (ms) and `retiredKeyGraceSeconds` to the verifier's rule for an arriving artifact. `expect` is `accept`, or the BTPS error code it refuses with.",
+      "Key rotation, live (since 1.2): give `key` (a key of a verified chain, with its window and, when its rotation named one, its owner's `graceSeconds`) and `now` (ms) to the verifier's rule for an arriving artifact. A key rotated away as planned with no `graceSeconds` has the protocol's 86400. `expect` is `accept`, or the BTPS error code it refuses with.",
     cases: [
-      signer('the-current-key', {}, 86400, 'accept'),
+      signer('the-current-key', {}, 'accept'),
       signer(
-        'retired-as-planned-within-its-grace',
+        'retired-as-planned-within-the-protocols-day',
         { validUntil: before(86400), rotatedAway: 'planned' },
-        86400,
         'accept',
       ),
       signer(
-        'retired-as-planned-past-its-grace',
+        'retired-as-planned-past-the-protocols-day',
         { validUntil: before(86401), rotatedAway: 'planned' },
-        86400,
         'BTP_ERROR_KEY_RETIRED',
       ),
       signer(
+        'retired-as-planned-within-its-owners-grace',
+        { validUntil: before(300), rotatedAway: 'planned', graceSeconds: 300 },
+        'accept',
+      ),
+      signer(
+        'retired-as-planned-past-its-owners-grace',
+        { validUntil: before(301), rotatedAway: 'planned', graceSeconds: 300 },
+        'BTP_ERROR_KEY_RETIRED',
+      ),
+      signer(
+        'retired-with-its-owners-week',
+        { validUntil: before(604800), rotatedAway: 'planned', graceSeconds: 604800 },
+        'accept',
+      ),
+      signer(
         'retired-with-no-grace',
-        { validUntil: before(1), rotatedAway: 'planned' },
-        0,
+        { validUntil: before(1), rotatedAway: 'planned', graceSeconds: 0 },
         'BTP_ERROR_KEY_RETIRED',
       ),
       signer(
@@ -4908,7 +4921,6 @@ export function keyRotationSigners() {
           reason: 'compromised',
           expiredAt: before(1),
         },
-        86400,
         'BTP_ERROR_KEY_REVOKED',
       ),
       signer(
@@ -4920,7 +4932,6 @@ export function keyRotationSigners() {
           reason: 'compromised',
           expiredAt: before(1),
         },
-        86400,
         'BTP_ERROR_KEY_REVOKED',
       ),
     ],

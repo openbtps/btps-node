@@ -118,14 +118,14 @@ export interface BtpsServerOptions {
   maxAttachments?: BTPAttachmentLimits;
   /** Since 1.2: how many lines in a row one connection may send that this server cannot read; it answers the last and ends the connection. Default 10, minimum 1. */
   maxConsecutiveInvalidLines?: number;
-  /** Since 1.2: how long, in seconds, a key its identity rotated away from as planned still signs for this server. Default 86400 (1 day). A key rotated with immediate expiry gets none. */
-  retiredKeyGraceSeconds?: number;
   /**
-   * Since 1.2: the longest, in seconds, this server trusts an identity's key chain from a cache,
-   * and so the longest a revoked key can still be taken. Default 300. Used by the server's own
-   * lookups; a `keyResolver` with `resolveKeyChain` keeps its own cache, and must honour it.
+   * Since 1.2: how long, in seconds, others may keep the key chains of this server's own
+   * identities, said on every identity-lookup answer that carries one (`maxCacheSeconds`): the
+   * most a revocation of one of its keys takes to reach them. Default 300 (5 minutes), 0 to 3600.
+   * How long a key rotated away as planned still signs is said in its rotation
+   * (`oldKeyValidSeconds`), not here.
    */
-  keyChainMaxCacheSeconds?: number;
+  keyChainCacheSeconds?: number;
 }
 
 /** Since 1.2: a details request arrived: who asked whom for which details, and when. */

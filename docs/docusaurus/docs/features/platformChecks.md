@@ -113,8 +113,7 @@ return res.sendError(new BTPErrorException(BTP_ERROR_RATE_LIMITER, { meta: { ret
 | `minArtifactBytesPerSecond`  | 65,536 (since 1.2) | the slowest an artifact with a place may then arrive; slower is answered `BTP_ERROR_SOCKET_TIMEOUT` (408)           |
 | `maxConsecutiveInvalidLines` | 10 (since 1.2)     | unreadable lines in a row on one connection: the last is answered, with `status.closing`, and the connection ends   |
 | `connectionTimeoutMs`        | 30,000             | how long a connection with nothing in flight stays open                                                             |
-| `retiredKeyGraceSeconds`     | 86,400 (since 1.2) | how long a key its identity rotated away from as planned still signs ([Key rotation](./keyRotation.md))             |
-| `keyChainMaxCacheSeconds`    | 300 (since 1.2)    | how long a key chain is trusted from a cache: the longest a revoked key can still be taken                          |
+| `keyChainCacheSeconds`       | 300 (since 1.2)    | how long others may keep your own identities' key chains, 0 to 3,600 ([Who decides](./keyRotation.md#who-decides))  |
 | `maxAttachments`             | 20 (since 1.2)     | attachments in an unencrypted `1.2.0` document, by type, 20 to 1,000; an encrypted one is counted when opened       |
 
 A line is checked against the schema of the kind of artifact it is taken for, and nothing else, and every list is refused cheaply when it is too long, before its signature is checked. See [Limits](../protocol/specifications/limits.md).
@@ -168,7 +167,7 @@ export const keyResolver: BtpsKeyResolver = {
 };
 ```
 
-Cache only keys found, so a newly published key is found at once. Give the default lookup `from`: without it, it finds keys in DNS only, and the server refuses a signature by a hosted identity, whose key is not in DNS ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)). A resolver that gives key chains too (`resolveKeyChain`) keeps each no longer than the server's `keyChainMaxCacheSeconds` ([Rotating keys](../whats-new/version-1-2-migration.md#rotating-keys)).
+Cache only keys found, so a newly published key is found at once. Give the default lookup `from`: without it, it finds keys in DNS only, and the server refuses a signature by a hosted identity, whose key is not in DNS ([Finding a signature key](../protocol/specifications/key-rotation.md#finding-a-signature-key)). A resolver that gives key chains too (`resolveKeyChain`) keeps each no longer than its answer's `maxCacheSeconds`, its owner's say ([Rotating keys](../whats-new/version-1-2-migration.md#rotating-keys)).
 
 The feature journey (`tests/e2e/features.e2e.test.ts`) checks that a caching resolver looks a sender's key up once over three events.
 

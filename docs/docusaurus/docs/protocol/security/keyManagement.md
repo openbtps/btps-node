@@ -34,7 +34,7 @@ sequenceDiagram
 - Keys should be rotated regularly, so a key that leaks unnoticed stops being taken. Rotation is not forward secrecy: a document stays readable by whoever holds the private key it was encrypted to.
 - When rotating keys:
   1. Generate a new key pair.
-  2. Since 1.2, sign a rotation record with both keys (`signKeyRotation`) and keep it in the identity's key chain (the identity store's `keyChain`), which the identity's host serves. Receivers then take the old key for `retiredKeyGraceSeconds` (a day by default) and refuse it after.
+  2. Since 1.2, sign a rotation record with both keys (`signKeyRotation`) and keep it in the identity's key chain (the identity store's `keyChain`), which the identity's host serves. Receivers then take the old key for the grace the record gives (`oldKeyValidSeconds`, a day by default, at most 7 days) and refuse it after.
   3. Publish the new public key under a new selector, then change `s=` in `_btps.host` to it. Don't overwrite the old selector's record: receivers verify each artifact with the key at the selector it names. See [Key Rotation](../keyRotation.md).
   4. Keep the old private key until every document encrypted to it opens with the new one: wrap each content key again (`wrapContentKeyFor`) and confirm it (`contentKeyOpens`) before deleting the old key.
 - A device's key history is kept on its trust record (`keyHistory`); an identity's, since 1.2, in its key chain.

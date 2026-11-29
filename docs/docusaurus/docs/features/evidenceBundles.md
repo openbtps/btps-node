@@ -326,7 +326,6 @@ export async function checkOnline(bundle: unknown, you: string) {
     online: {
       resolveKeyChain: (identity) => resolver.resolveKeyChain!(identity),
       keyResolver: resolver, // a key not in DNS is confirmed through its host
-      retiredKeyGraceSeconds: 0, // a bundle's signatures are past: no live grace
     },
   });
 }

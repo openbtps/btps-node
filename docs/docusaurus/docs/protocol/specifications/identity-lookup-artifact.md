@@ -116,7 +116,8 @@ When the identity is found, the host answers with the identity's public key, sig
     "keyType": "rsa",
     "version": "1.2.0",
     "identity": "john$saas.com",
-    "keyChain": []
+    "keyChain": [],
+    "maxCacheSeconds": 300
   },
   "signature": {
     "algorithmHash": "sha256",
@@ -175,8 +176,9 @@ The response document contains the identity's public key information:
 
 - **identity**: the identity the answer is for, so that an answer can never be taken for another identity's
 - **keyChain**: when the lookup asked, the identity's [key chain](./key-rotation.md), oldest record first, exactly as the host stores it: the host never checks it, the receiver does (see [Where a chain is published](./key-rotation.md#where-a-chain-is-published)); `[]` for an identity that never rotated
+- **maxCacheSeconds**: with `keyChain`, how long the asker may keep the chain, in seconds: a whole number from 0 to 3600. It is the owner's host's say, set by its server option `keyChainCacheSeconds` (default 300). An asker keeps the chain no longer, and not at all when it is 0; without it, 300. See [Who decides the times](./key-rotation.md#who-decides-the-times)
 
-An answer to a `1.1.0` lookup carries neither. Both are inside the signed answer, so the operator's signature covers the chain.
+An answer to a `1.1.0` lookup carries none of them. All are inside the signed answer, so the operator's signature covers the chain and how long it may be kept.
 
 ## Error Handling
 
