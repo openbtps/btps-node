@@ -76,7 +76,7 @@ export interface BtpsServerOptions {
   /** Closes a connection after this long with no request being handled, in ms. Default 30000; no minimum. A connection is never closed while one of its requests is handled. */
   connectionTimeoutMs?: number;
   middlewarePath?: string; // Path to btps.middleware.mjs file
-  /** The largest artifact this server can accept, in KB (1 KB = 1024 bytes). Default 5120 (5 MB), minimum 1024 (1 MB). */
+  /** The largest artifact this server can accept, in KB (1 KB = 1024 bytes). Since 1.2, default and minimum 65536 (64 MB): every 1.2 server takes that much (1.1: default 5120, minimum 1024). */
   maxArtifactSizeKb?: number;
   /** How far an artifact's issuedAt may be from this server's clock, in seconds, either way. Default 300 (5 minutes), minimum 60. */
   maxArtifactAgeSeconds?: number;
