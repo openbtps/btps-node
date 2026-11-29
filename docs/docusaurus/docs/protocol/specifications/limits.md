@@ -412,9 +412,9 @@ sender is then slowed by TCP; nothing is refused, and every artifact is
 answered in turn. Without this, a sender that never waits could make the
 server hold any number of artifacts in memory at once.
 
-A request is handled until its answer is written, a signed answer included,
-so a server that signs its answers (`signAnswers`) signs no more at once than
-the limit. Since 1.2, a connection that sends `maxConsecutiveInvalidLines`
+A request is handled until its answer is written, its signature included.
+Since 1.2 a server signs every answer, so it signs no more at once than the
+limit. Since 1.2, a connection that sends `maxConsecutiveInvalidLines`
 lines in a row the server cannot read (not JSON, or not a valid artifact) has
 the last one answered and is ended, with `status.closing`; a line it can read
 starts the count again. A connection that has gone is sent nothing, and no

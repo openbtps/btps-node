@@ -36,9 +36,10 @@ import { JsonTrustStore } from '@btps/sdk/trust';
 const trustStore = new JsonTrustStore({ connection: './trust.json' });
 const server = new BtpsServer({
   serverIdentity: {
-    identity: 'admin$example.com', // the domain's operator: it signs lookup answers, and every answer with signAnswers
+    identity: 'admin$example.com', // the domain's operator: since 1.2 it signs every answer
     publicKey: '-----BEGIN PUBLIC KEY-----...',
     privateKey: '-----BEGIN PRIVATE KEY-----...',
+    selector: 'btps1', // required since 1.2: the selector its key is published under
   },
   tlsOptions: {
     cert: '-----BEGIN CERTIFICATE-----...', // the server's TLS certificate

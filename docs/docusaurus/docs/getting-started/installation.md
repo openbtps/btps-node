@@ -97,6 +97,7 @@ const server = new BtpsServer({
     identity: 'admin$yourdomain.com',
     publicKey: '-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----',
     privateKey: '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----',
+    selector: 'btps1', // the selector your key is published under
   },
   trustStore: new JsonTrustStore({ connection: './trust.json' }),
   // TLS is required: the server's certificate and its key

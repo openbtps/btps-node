@@ -126,13 +126,15 @@ Since 1.2. An agreement's statements travel as [cosignatures](../protocol/specif
 
 ## Signed answers, and a device that requires them
 
-A server with `signAnswers` signs every answer, errors included, as its `serverIdentity` under its `selector`. A client with `requireSignedBy` takes no answer but one signed by that signer, and refuses any other **before it looks up a key**.
+Since 1.2, a server signs every answer it gives as its `serverIdentity` under its `selector`: successes, errors and every refusal (busy 503, too large 413, too slow 408, a signature or trust refused, a version, a line it cannot read), `PING` and `QUIT`, and identity-lookup answers. Nothing turns it off, so no provider can forget it, and every device is protected. A client with `requireSignedBy` takes no answer but one signed by that signer, and refuses any other **before it looks up a key**. So a forged "sent" or "accepted", or a forged key-lookup answer, on the network path is refused.
+
+An answer the platform already signed itself, for example in an `onIncomingArtifact('Agent')` handler with `signature`, `signedBy` and `selector` set, keeps its signature. The server signs only what is not signed.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant D as Device (requireSignedBy: admin$saas.example at btps1)
-    participant P as Provider (signAnswers)
+    participant P as Provider (a 1.2 server)
     D->>P: any command
     P->>P: answer, then sign it as admin$saas.example, under btps1
     P-->>D: the signed answer
@@ -140,10 +142,9 @@ sequenceDiagram
 ```
 
 ```ts
-// The provider: one key pair, its operator's, signs identity-lookup answers and every answer.
+// The provider: one key pair, its operator's, signs every answer, identity-lookup answers included.
 const server = new BtpsServer({
   serverIdentity: { identity: 'admin$saas.example', publicKey, privateKey, selector: 'btps1' },
-  signAnswers: true,
   // ...
 });
 
@@ -156,6 +157,10 @@ const agent = new BtpsAgent({
 ```
 
 **One key pair.** `serverIdentity` is the domain's operator, whose key already signs identity-lookup answers, so a provider keeps one key pair and its app pins the operator. Every 1.1 and 1.2 client takes a lookup answer only from the operator.
+
+**What signing costs.** A key held in memory (PEM `publicKey` and `privateKey`) signs at once, in about a millisecond, and the answer goes out as an unsigned one did. A `signer`, such as a KMS, is awaited, with the answers on one connection kept in order. Keep the server's key where signing is cheap: a signer that calls KMS each time makes one KMS call per answer.
+
+**A 1.1 sender.** A 1.1 sender already takes a signed answer: `signature`, `signedBy` and `selector` were always optional on an answer. It checks one with the server's key from DNS at `selector`, so publish the server's key there. A working server already does: its host record names that selector.
 
 A client acts on an answer's `status.closing` only once the answer is taken: with `requireSignedBy`, only in one signed as required ([Protocol versions](./versions.md#the-closing-signal)).
 
@@ -261,4 +266,4 @@ A `sentbox.fetch` result may carry each send's outcome by the provider's own rec
 
 ## Protocol and platform
 
-The protocol defines `agentKey`, `syncOf`, `meta.delivery` and signed answers. Wrapping keys, filing syncs for the user's other devices, keeping each send's delivery record, and turning on `signAnswers` are the provider's; requiring a signature is the device app's. The rules in full: [Sync](../protocol/specifications/transporter-artifact.md#sync), [Agent Artifact](../protocol/specifications/agent-artifact.md).
+The protocol defines `agentKey`, `syncOf`, `meta.delivery` and signed answers. Wrapping keys, filing syncs for the user's other devices, and keeping each send's delivery record are the provider's; the SDK's server signs every answer; requiring a signature is the device app's. The rules in full: [Sync](../protocol/specifications/transporter-artifact.md#sync), [Agent Artifact](../protocol/specifications/agent-artifact.md).

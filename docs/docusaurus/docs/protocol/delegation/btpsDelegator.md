@@ -453,7 +453,7 @@ import { JsonTrustStore } from '@btps/sdk/trust';
 
 // Initialize server, as the domain's operator
 const server = new BtpsServer({
-  serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey },
+  serverIdentity: { identity: 'admin$saas.com', publicKey, privateKey, selector: 'btps1' },
   trustStore: new JsonTrustStore({ connection: './trust.json' }),
   tlsOptions: { key, cert },
 });

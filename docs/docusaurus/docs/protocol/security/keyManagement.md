@@ -174,7 +174,11 @@ Then pass them wherever a key is taken:
 
 ```ts
 const server = new BtpsServer({
-  serverIdentity: { identity: 'admin$yourdomain.com', signer: new KmsSigner(signingKeyArn) }, // the domain's operator
+  serverIdentity: {
+    identity: 'admin$yourdomain.com', // the domain's operator
+    signer: new KmsSigner(signingKeyArn),
+    selector: 'btps1',
+  },
   trustStore,
   tlsOptions,
 });
@@ -187,6 +191,8 @@ const { payload, error } = await decryptVerify(
 ```
 
 The public key published in DNS for the identity is the KMS key's public key. A failure inside the key holder (KMS unreachable, access denied) fails the call that needed it; the SDK never falls back to another key.
+
+**The server's key signs every answer.** Since 1.2, a `BtpsServer` signs every answer it gives with its `serverIdentity` key. A PEM key held in memory signs at once, in about a millisecond. A `signer` is awaited, with the answers on one connection kept in order, so a signer that calls KMS each time makes one KMS call per answer. Keep the server's key where signing is cheap.
 
 ## Best Practices
 

@@ -68,6 +68,7 @@ const serverIdentity = {
   identity: 'admin$yourdomain.com',
   publicKey: readFileSync('./keys/your-server-identity-public.pem', 'utf8'),
   privateKey: readFileSync('./keys/your-server-identity-private.pem', 'utf8'),
+  selector: 'btps1', // the selector your key is published under (required since 1.2)
 };
 
 // TLS configuration (required: BTPS only runs over TLS). For development, a
@@ -251,6 +252,7 @@ Configure your server with environment variables:
 SERVER_IDENTITY=admin$yourdomain.com
 SERVER_PUBLIC_KEY_PATH=./keys/your-server-identity-public.pem
 SERVER_PRIVATE_KEY_PATH=./keys/your-server-identity-private.pem
+SERVER_SELECTOR=btps1
 
 # Server configuration
 PORT=3443
@@ -277,6 +279,7 @@ const server = new BtpsServer({
       process.env.SERVER_PRIVATE_KEY_PATH || './keys/your-server-identity-private.pem',
       'utf8',
     ),
+    selector: process.env.SERVER_SELECTOR || 'btps1', // the selector your key is published under
   },
   trustStore: new JsonTrustStore({
     connection: process.env.TRUST_STORE_PATH || './data/trust.json',
