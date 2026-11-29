@@ -4,6 +4,231 @@ All notable changes to `@btps/sdk` and the BTPS protocol it implements. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0-rc.3.6] — 2026-11-29 (beta, release candidate)
+
+Every 1.2 server holds a sender to the same rules. It takes artifacts up to
+64 MB and 20 attachments of each document type, reads a set number of
+artifacts at once and queues the rest, cuts off an artifact that arrives too
+slowly, and signs every answer it gives. What a sender relies on when it
+arrives is fixed by the protocol, not set by each server, and how long an old
+key still signs, and how long its chain is kept, are its owner's to say. BTPS
+no longer refuses a trust request over which details it gives or grants: that
+is the receiver's decision. Everything else is as in rc.3.5 below;
+`@btps/boundview` is released in step, unchanged.
+
+### Added
+
+- **Artifacts across the server.** `maxArtifactsInFlight` (default 2,
+  `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT`; a whole number above 0) caps how many
+  artifacts the whole server reads and handles at once, over every
+  connection. An artifact takes a place from its first byte until it is
+  answered. One that finds no place waits, in order of arrival, with nothing
+  of it read: the server stops reading its connection, so TCP holds the
+  sender and the wait costs no memory. Up to `maxArtifactsWaiting` wait
+  (default 100, `DEFAULT_MAX_ARTIFACTS_WAITING`; minimum 0). The next is
+  answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503) and its connection ends
+  gently, for its sender to send again later. A connection waiting for a
+  place is not closed as idle. A value the server cannot use is warned about
+  and replaced: 1 in flight, 0 waiting, or the default when the waiting
+  number is not a whole number. A server holds about three times an
+  artifact's size while it reads and checks it, so two 64 MB artifacts need
+  about 380 MB. `maxInFlightPerConnection` still limits each connection. See
+  [Artifacts across the server](https://www.openbtps.org/docs/next/protocol/specifications/limits#artifacts-across-the-server).
+- **Attachments: 20 of each type guaranteed.** In a `1.2.0` document of every
+  type that carries attachments (invoice, receipt, payslip, letter,
+  agreement), every receiver takes 20, so a sender within 20 is never refused
+  for its count. `maxAttachments` sets how many a provider takes or sends,
+  one number for every type or one for each, the rest at 20. On
+  `BtpsServer` it is what the server takes in an unencrypted document, 20 to
+  1000; past it, the artifact is answered `BTP_ERROR_VALIDATION`. On
+  `decryptVerify` (a new 6th parameter, `options`) and
+  `checkDecryptedDocument`, it is what a provider takes in an encrypted
+  document, where it is opened, 20 to 1000. In `signEncrypt`'s options and
+  on `checkDocumentToSend`, it is what a provider sends, 0 to 1000: above
+  20, a receiver that takes only the 20 refuses it. Each is 20 by default,
+  and a value outside its range is warned about and replaced by 20, 0 or 1000.
+  An agreement's terms are its attachments, held to the same number; an
+  agreement statement's `terms` may list up to 1000 hashes (10 before).
+  `BTPS_FIELD_LIMITS.documentAttachments` is `{ standard: 20, ceiling: 1000 }`.
+  New types `BTPAttachmentLimits` and `BTPAttachingDocumentType`
+  (`@btps/sdk/crypto`, `@btps/sdk/server`). A `1.1.0` document still carries
+  at most 10. See
+  [Attachments](https://www.openbtps.org/docs/next/protocol/specifications/limits#attachments).
+- **A key's owner sets its times.** A planned rotation may carry
+  `oldKeyValidSeconds`, inside the signed record: how long the old key still
+  signs, 0 to 604800 (7 days), a day when it gives none. An immediate
+  rotation that carries it is refused. `signKeyRotation` takes it, and throws
+  `BTP_ERROR_VALIDATION` outside that range. A verified chain's key carries
+  it as `graceSeconds` (`BTPKeyChainKey`).
+- The server option `keyChainCacheSeconds`: how long others may keep the key
+  chains of this server's own identities, default 300, 0 to 3600. A value
+  above 3600 is used as 3600, and one that is not a whole number of 0 or more
+  as 300, each with a warning. The server gives it as `maxCacheSeconds` on
+  every `1.2.0` identity-lookup answer that carries a chain
+  (`BTPIdentityResDoc.maxCacheSeconds`, 0 to 3600), and
+  `BtpsClient.lookupKeyChain` returns it (`BTPKeyChainLookup`). It is the
+  longest a revocation of one of its keys takes to reach receivers. See
+  [Who decides the times](https://www.openbtps.org/docs/next/protocol/specifications/key-rotation#who-decides-the-times).
+- Constants (`@btps/sdk/server/core`): `MAX_OLD_KEY_VALID_SECONDS` (604800)
+  and `MAX_KEY_CHAIN_CACHE_SECONDS` (3600), beside
+  `DEFAULT_RETIRED_KEY_GRACE_SECONDS` (86400) and
+  `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` (300); and the values the protocol
+  fixes, `ARTIFACT_READ_GRACE_MS` (30000), `MIN_ARTIFACT_BYTES_PER_SECOND`
+  (65536) and `MAX_CONSECUTIVE_INVALID_LINES` (10). See
+  [Fixed by the protocol](https://www.openbtps.org/docs/next/protocol/specifications/limits#fixed-by-the-protocol).
+- `detailsOwed` (`@btps/sdk/trust`): the details a trust request asks for and
+  does not give back, as `{ asked, owed }`, counting `detail:dob` and
+  `detail:registrationNumber` as each other's return between a person and an
+  organisation. It enforces nothing. A platform that wants a rule refuses in
+  a `before` `onArtifact` middleware, or asks its user. See
+  [Holding requests to your own rule](https://www.openbtps.org/docs/next/features/trust-permissions#holding-requests-to-your-own-rule).
+
+### Changed
+
+- **Breaking between candidates.** A server built without
+  `serverIdentity.selector` throws, and the options listed under Removed no
+  longer exist. An rc.3.5 receiver still refuses a trust request or answer
+  for the details it gives or grants, and refuses a key chain whose rotation
+  carries `oldKeyValidSeconds`. Nothing a 1.1 artifact sends or receives
+  changes: a 1.1 sender takes a signed answer as any other.
+- **64 MB guaranteed.** `maxArtifactSizeKb` is 65536 (64 MB) by default and
+  at least that, about 30 MB of files once encoded and encrypted, so a sender
+  within it is never refused for its size. A lower value is warned about and
+  64 MB is used; there is no maximum. `DEFAULT_MAX_ARTIFACT_SIZE_KB` and
+  `MIN_MAX_ARTIFACT_SIZE_KB` are both 65536 (5120 and 1024 before). A 1.1
+  server keeps its own 5 MB default, so the guarantee holds between 1.2
+  servers. See
+  [Artifact size](https://www.openbtps.org/docs/next/protocol/specifications/limits#artifact-size).
+- **Line item text.** In a `1.2.0` invoice or receipt, a line item column
+  name and a text cell are at most 1000 characters
+  (`BTPS_FIELD_LIMITS.lineItems.cell`). Number cells and `1.1.0` documents
+  are unchanged.
+- **Every answer a 1.2 server gives is signed**, errors, refusals and
+  identity-lookup answers included, as its `serverIdentity` under its
+  `selector`. There is no option to turn it off, so every device can require
+  its provider's signature (`requireSignedBy`). `serverIdentity.selector` is
+  required, in the type and when the server is built (`INVALID_CONFIG`
+  without it). A key pair held by the server signs each answer at once; a
+  `Signer` signs once for every answer, and each answer on a connection goes
+  out after the ones before it. An answer whose signing fails is reported to
+  `onError` and sent unsigned. See
+  [Signed answers](https://www.openbtps.org/docs/next/features/devices#signed-answers-and-a-device-that-requires-them).
+- **BTPS refuses no trust request over the details it gives or grants.**
+  Gone: an organisation's request had to give every detail it asked for; a
+  person's did too unless its receiver was an organisation, by
+  `entityTypeOf`; a person never gave or granted `detail:registrationNumber`,
+  and an organisation never `detail:dob`. Either kind may now ask for, give
+  or grant any detail, and whether a request must give back what it asks is
+  its receiver's decision, its platform's or its user's. The names and the
+  values' shapes are checked as before, and so are required permissions
+  (`BTP_ERROR_PERMISSION_REQUIRED`). In `trust-permissions.vectors.json`, six
+  cases now expect `accept`, and the description says so.
+- **A key's times are its owner's, never the receiver's**, so an artifact is
+  taken or refused the same way everywhere. A key rotated away as planned is
+  refused with `BTP_ERROR_KEY_RETIRED` past its rotation's
+  `oldKeyValidSeconds`, a day when it gives none. A chain is kept for its
+  answer's `maxCacheSeconds`, 300 when absent, never over 3600. A
+  `keyResolver` that gives chains (`resolveKeyChain`) keeps each no longer,
+  and may keep it less. `createDefaultKeyResolver` keeps each chain that
+  long, not at all when it is 0, and a "no chain to be had" answer 300
+  seconds. `keyChainSignerProblem(key, options)` takes `{ now?, anyAge? }`:
+  the grace is the key's `graceSeconds`, else 86400, and `anyAge` holds a
+  key rotated away as planned whatever its age, as for a forwarded
+  cosignature.
+- Golden vectors: `key-signers.vectors.json` cases no longer carry
+  `retiredKeyGraceSeconds`; a key's grace is its `graceSeconds`, 86400 when
+  absent. Two cases are renamed
+  (`retired-as-planned-within-the-protocols-day`,
+  `retired-as-planned-past-the-protocols-day`), three are added for an
+  owner's grace, and `retired-with-no-grace` gives `graceSeconds: 0`. The
+  file has 9 cases, and the suite 831 checks. See
+  [Golden vectors](https://www.openbtps.org/docs/next/protocol/specifications/golden-vectors).
+- A connection that sends 10 lines in a row the server cannot read is
+  answered and ended at every server (`MAX_CONSECUTIVE_INVALID_LINES`): the
+  protocol fixes the number.
+
+### Removed
+
+- The server option `signAnswers`: every answer is signed.
+- The server option `entityTypeOf`: BTPS no longer asks whether a receiver
+  is a person or an organisation.
+- The server options `retiredKeyGraceSeconds` and `keyChainMaxCacheSeconds`:
+  use `oldKeyValidSeconds` on a planned rotation, and `keyChainCacheSeconds`
+  for your own identities' chains. `createDefaultKeyResolver` no longer takes
+  `keyChainMaxCacheSeconds`, and `keyChainSignerProblem` no longer takes
+  `retiredKeyGraceSeconds`.
+- The server option `maxConsecutiveInvalidLines`: fixed at 10.
+- Dependency: `split2`.
+
+### Deprecated
+
+- `maxArtifactAgeSeconds`, the `issuedAt` window a server sets. A sender's
+  clock has to be within the same window at every server, so a future
+  release may not honour it, and every server will take 300 seconds. It
+  still works as before (default 300, minimum 60), and setting it logs a
+  warning. Remove it, and 300 seconds applies.
+  `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` and `MIN_MAX_ARTIFACT_AGE_SECONDS` stay
+  exported.
+
+### Fixed
+
+- **Long lines are read in time that grows with the line, not its square.**
+  The server and the client cut each connection into lines with the SDK's
+  own line reader instead of `split2`, which joined and searched the whole
+  growing line again on every network chunk. A 56 MB line took 13.7 s and
+  takes 37 ms now, and a 14 MB artifact (one 10 MB file), which kept a
+  server at full CPU for about 35 s, long enough for its senders to time
+  out, no longer does. There is no option and nothing new is exported. The
+  wire is unchanged, and an artifact over `maxArtifactSizeKb` is refused with
+  `BTP_ERROR_ARTIFACT_TOO_LARGE` as before. An artifact is still held whole
+  while it is read and checked.
+
+### Security
+
+- **An artifact that arrives too slowly is cut off.** Once it has a place,
+  an artifact has 30 seconds (`ARTIFACT_READ_GRACE_MS`), and a millisecond
+  more for every `MIN_ARTIFACT_BYTES_PER_SECOND / 1000` bytes it has sent, so
+  past its grace it must arrive at least at 64 KB a second
+  (`MIN_ARTIFACT_BYTES_PER_SECOND`). Slower, it is answered
+  `BTP_ERROR_SOCKET_TIMEOUT` (408), its connection is closed and its place
+  freed, so a peer cannot hold a place by sending a byte at a time. Time the
+  server itself stops reading is never counted. The protocol fixes both
+  values, the same at every server, so a sender knows how slow it may be.
+- Dependency updates: the example Nest app takes mongoose 8.24.11
+  (`^8.24.7`) for its critical and high advisories, and the lockfiles take
+  Dependabot's updates to development tools, the example app and the docs
+  site. No dependency of `@btps/sdk` itself changes with them.
+
+### Upgrading from rc.3.5
+
+- **Set `serverIdentity.selector`** to the selector your server's key is
+  published under in DNS. Without it, the server throws `INVALID_CONFIG` when
+  it is built. Keep the key where signing is cheap: a `Signer` that calls a
+  KMS makes one call for every answer.
+- **Remove the options that no longer exist:** `signAnswers`,
+  `entityTypeOf`, `retiredKeyGraceSeconds`, `keyChainMaxCacheSeconds`,
+  `maxConsecutiveInvalidLines`, and `keyChainMaxCacheSeconds` on
+  `createDefaultKeyResolver`. TypeScript refuses them.
+- **Stop setting `maxArtifactAgeSeconds`:** 300 seconds applies.
+- **A details rule is now yours.** BTPS takes a trust request whatever it
+  gives back for what it asks. To hold requests to a rule, refuse them in a
+  `before` `onArtifact` middleware, with `detailsOwed` from
+  `@btps/sdk/trust`, or let your user decide.
+- **Say how long others keep your chains** with `keyChainCacheSeconds`
+  (default 300, at most 3600), and give a planned rotation
+  `oldKeyValidSeconds` when a day is not the grace you want. A custom
+  `keyResolver` that gives chains keeps each no longer than its answer's
+  `maxCacheSeconds`.
+- **Size the server for its artifacts:** every server takes 64 MB, a lower
+  `maxArtifactSizeKb` is raised to it, and two artifacts are read at once by
+  default (about 380 MB). Raise `maxArtifactsInFlight` for more small
+  artifacts at once, or run more instances.
+- **Attachments:** to take more than 20 of a type, set `maxAttachments` on
+  your server and on `decryptVerify`; to send more than 20, in `signEncrypt`'s
+  options.
+
+The steps and the code: [Migrating from 1.1 to 1.2](https://www.openbtps.org/docs/next/whats-new/1-2/migration).
+
 ## [1.2.0-rc.3.5] — 2026-11-27 (beta, release candidate)
 
 An agreement's statements travel as cosignatures on the event's envelope,
@@ -894,30 +1119,16 @@ verifierServesSender, verifierIsOperator }` and refuses nothing. Only one who
   [Key Rotation](https://www.openbtps.org/docs/next/protocol/specifications/key-rotation).
 - **Keys checked against their chain on arrival.** A server asks the
   sender's host for its key chain (the sender's, a delegator's, an
-  attestor's) and refuses a key rotated away as planned past its grace with
-  `BTP_ERROR_KEY_RETIRED`, and an expired key at once, whatever the
-  artifact's time, with `BTP_ERROR_KEY_REVOKED`, though DNS still has it.
-  Both times are the key's owner's, never the receiver's, so an artifact is
-  taken or refused the same way everywhere. The grace is in the signed
-  rotation record: a planned rotation may give `oldKeyValidSeconds` (0 to
-  604800, 7 days; a day when it gives none; refused on an immediate
-  rotation), and the verified chain's key carries it as `graceSeconds`. How
-  long a chain may be kept is the owner's host's: its server option
-  `keyChainCacheSeconds` (default 300, at most 3600; a value above is used as
-  3600, one that is not a whole number of 0 or more as 300, each with a
-  warning), which it gives as `maxCacheSeconds` on every `1.2.0` lookup answer
-  that carries a chain. That is the longest a revoked key can still be taken.
-  `DEFAULT_RETIRED_KEY_GRACE_SECONDS`, `MAX_OLD_KEY_VALID_SECONDS`,
-  `DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS` and `MAX_KEY_CHAIN_CACHE_SECONDS`
-  (`@btps/sdk/server/core`) are the protocol's times. A host that cannot be
-  reached, or speaks 1.1, leaves the key to DNS, as in 1.1; so a provider
-  removes an expired key's DNS record at once. `BtpsClient.lookupKeyChain`
-  asks a host for a chain, with the operator's signed `answer` it came in and
-  its `maxCacheSeconds`, and a `keyResolver` may give chains
-  (`resolveKeyChain`), each kept no longer than its answer's
-  `maxCacheSeconds` (300 when absent, never over 3600).
-  `createDefaultKeyResolver` keeps each chain that long, and a "no chain to
-  be had" answer 300 seconds.
+  attestor's) and refuses a key rotated away as planned past
+  `retiredKeyGraceSeconds` (default a day) with `BTP_ERROR_KEY_RETIRED`, and
+  an expired key at once, whatever the artifact's time, with
+  `BTP_ERROR_KEY_REVOKED`, though DNS still has it. A chain is kept for at
+  most `keyChainMaxCacheSeconds` (default 300): the longest a revoked key can
+  still be taken. A host that cannot be reached, or speaks 1.1, leaves the
+  key to DNS, as in 1.1; so a provider removes an expired key's DNS record at
+  once. `BtpsClient.lookupKeyChain` asks a host for a chain, with the
+  operator's signed `answer` it came in, and a `keyResolver` may give chains
+  (`resolveKeyChain`), kept no longer than `keyChainMaxCacheSeconds`.
   `createDefaultKeyResolver` gives them only with `from`; without it, a
   server given it asks for chains itself. A host answers a chain lookup for
   an identity whose keys are in DNS from its chain alone. A host serves the
@@ -1008,22 +1219,12 @@ verifierServesSender, verifierIsOperator }` and refuses nothing. Only one who
 - Every list 1.2 adds to an artifact is refused when too long before its
   entries are read.
 - A server with `signAnswers` signs no more answers than a connection has
-  lines in flight, and ends a connection after 10 unreadable lines in a row
-  (`MAX_CONSECUTIVE_INVALID_LINES`, from `@btps/sdk/server/core`). The
-  protocol fixes it, the same at every server; it is not an option.
+  lines in flight, and ends a connection after `maxConsecutiveInvalidLines`
+  unreadable lines in a row (default 10).
 - `BtpsAuthentication` errors carry no refresh token or registration code.
 - An error thrown, or passed on as caught, reaches the sender only as a BTPS
   constant, else as the generic 500; a platform's own plain answer sent with
   `res.sendError` goes as given.
-
-### Deprecated
-
-- `maxArtifactAgeSeconds`, the `issuedAt` window a 1.1 server sets. A
-  sender's clock has to be within the same window at every server, so a
-  future release may not honour it, and every server will take 300 seconds.
-  It still works as in 1.1, and setting it logs a warning. Remove it; 300
-  seconds applies. `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` and
-  `MIN_MAX_ARTIFACT_AGE_SECONDS` stay exported.
 
 ### Upgrading from 1.1
 
@@ -1044,19 +1245,14 @@ without `permissions` is a 1.1 trust, checked as 1.1 checks it. In short:
   `detailsResponseCheck`, `agreementOrderCheck`, `detailsRequestLimit`) are
   middleware the platform registers, from `@btps/sdk/server/core`.
 - **Arriving keys are checked against their identity's key chain:** a key
-  rotated away as planned is refused past the grace its rotation gives
-  (`oldKeyValidSeconds`, a day by default), an expired one at once. A chain
-  is kept for at most its answer's `maxCacheSeconds` (300 seconds when
-  absent), and a `keyResolver` that gives chains keeps each no longer. Your
-  server says how long others keep your own identities' chains
-  (`keyChainCacheSeconds`). A key whose identity never rotated is checked by
-  DNS, as in 1.1.
+  rotated away past `retiredKeyGraceSeconds` (a day) is refused, an expired
+  one at once. A chain is kept for at most `keyChainMaxCacheSeconds` (300
+  seconds), and a `keyResolver` that gives chains keeps each no longer. A
+  key whose identity never rotated is checked by DNS, as in 1.1.
 - **Rotating a key** is a signed record the identity store keeps
   (`keyChain`, `getKeyChain`), with the provider's rules: remove an expired
   key's DNS record at once, re-publish unchanged keys under a new `s=`, and
   delete an old private key only once its side-cars open.
-- **`maxArtifactAgeSeconds` is deprecated:** remove it, and 300 seconds
-  applies.
 
 The steps, in a safe order with rollback at each, the code, and the order to
 adopt each feature in: [Migrating from 1.1 to 1.2](https://www.openbtps.org/docs/next/whats-new/1-2/migration).

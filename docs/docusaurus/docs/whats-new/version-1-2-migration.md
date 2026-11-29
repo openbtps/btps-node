@@ -24,7 +24,7 @@ This page is our recommendation for doing it safely: what changes for you, the o
 - [ ] With `onError`, failed artifacts are no longer also written to `console.error`.
 - [ ] An error you throw, or pass on as caught, reaches the sender only as a BTPS constant, else as the generic 500.
 - [ ] A connection that sends 10 unreadable lines in a row is answered and ended.
-- [ ] Remove `artifactReadGraceMs`, `minArtifactBytesPerSecond` and `maxConsecutiveInvalidLines` if you set them on an earlier 1.2 build: the protocol fixes them now, the same at every server, and TypeScript refuses them ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)). Stop setting `maxArtifactAgeSeconds`: it is deprecated, and setting it logs a warning. Without it, 300 seconds applies.
+- [ ] Remove `maxConsecutiveInvalidLines` if you set it on an earlier 1.2 build: the protocol fixes it now, the same at every server, and TypeScript refuses it ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)). Stop setting `maxArtifactAgeSeconds`: it is deprecated, and setting it logs a warning. Without it, 300 seconds applies.
 - [ ] `isKnownArtifact` is also asked about the `DETAILS_REQ` a `DETAILS_RES` answers.
 - [ ] A trust request that gives details (`given`), or an answer that grants one, goes encrypted to its receiver: in the clear it is refused with `BTP_ERROR_VALIDATION`, even when its values are only in the 1.1 fields. A device passes `encryption` with `given`, or with a `detail:` name in `granted`. A request shaped for a 1.1 receiver names no details.
 - [ ] An answer you build in a shape no answer allows goes to its sender as a generic `btps_error`, and the connection stays open.
