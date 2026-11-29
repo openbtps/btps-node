@@ -22,9 +22,6 @@ interface BtpsServerOptions {
     | { identity: string; publicKey: string; privateKey: string; selector: string }
     | { identity: string; signer: Signer; selector: string };
   keyResolver?: BtpsKeyResolver; // since 1.2
-  entityTypeOf?: (
-    identity: string,
-  ) => BTPEntityType | undefined | Promise<BTPEntityType | undefined>; // since 1.2
   trustStore: AbstractTrustStore<BTPTrustRecord>;
   identityStore?: AbstractIdentityStore<BTPIdentityRecord>;
   port?: number;
@@ -50,7 +47,6 @@ interface BtpsServerOptions {
 
 - `serverIdentity`: Required server identity: its identity, with its PEM public and private key, or with a `signer` holding the key elsewhere, such as a KMS (see [Keys Held Elsewhere](../protocol/security/keyManagement.md#keys-held-elsewhere-signer-and-decrypter)). Since 1.2, `selector` is required: the selector its key is published under. Without it the server throws `INVALID_CONFIG` when it is built. Since 1.2, the server signs every answer it gives, errors and refusals included, as `serverIdentity` under its `selector`, after the answer's `reqId` is set, so whoever it answers can tell the answer is the server's, and a device that requires its server's signature (`requireSignedBy`) can read it. Nothing turns it off. An answer the platform already signed keeps its signature. A PEM key signs at once; a `signer` is awaited for each answer, with the answers on one connection kept in order, so keep the key where signing is cheap. `serverIdentity` is the domain's operator (for example `admin$saas.example`), the same identity and key that signs identity-lookup answers, so a provider keeps one key pair. Every 1.1 and 1.2 client takes a lookup answer only from the operator, so a `serverIdentity` of any other identity would leave the host unable to answer lookups
 - `keyResolver`: Optional, since 1.2. Finds every key the server checks a signature with (a sender's, a delegator's, an attestor's), so a provider can cache them; see [BtpsKeyResolver](#btpskeyresolver). Without it, the server uses `createDefaultKeyResolver({ from })`, asking as its `serverIdentity`: each key is looked up in DNS, then, only when DNS has no record for it, from its identity's host. A resolver you give is asked in its place, so wrap one given `from` to keep finding keys that are not in DNS
-- `entityTypeOf`: Optional, since 1.2. Whether one of the platform's own addresses is a `person` or an `organisation`, asked when a person's trust request for details arrives for it: a person asking an organisation gives nothing in return, and asking a person gives what it asks for ([You give what you ask for](../features/trustPermissions.md#you-give-what-you-ask-for)). Without it, or when it returns `undefined` or throws, the receiver is held to be a person
 - `trustStore`: Required trust store instance for managing trust records
 - `identityStore`: Optional identity store instance for managing identity records
 - `port`: Optional port number (default: 3443)
@@ -328,7 +324,7 @@ interface BTPSyncOf {
 - `permissions`, `entityType`, `given`, `change`: Since 1.2, on `trust.request`: the permissions asked for, what owns the user's address, the details the user gives (their values go in the document: see [The values](../protocol/specifications/transporter-artifact.md#the-values-checked-when-opened)), and whether this changes an active trust. `entityType` is required with `permissions`. A request with `given` also needs `encryption`: details are never in the clear
 - `granted`, `entityType`: Since 1.2, on `trust.respond`, when accepting: the names granted, and what owns the user's address. An answer granting a `detail:` name also needs `encryption`: details are never in the clear
 - `cosignatures`: Since 1.2, on `event.send` only, and refused elsewhere: the [cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) the event carries on its envelope, 1 to 20, as `cosign` makes them. Whatever the protocol allows: the device's own answer (signed with the device key, no `selector`, its statement's `artifactId` the event's `id`), or, when the device's user is the originator, the cosignatures it forwards. The receiving server checks them as it checks any sender's
-- Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that does not give what it asks for, or names a permission that is not the protocol's, is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
+- Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that names a permission that is not the protocol's is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
 
 ### BTPConnection
 
@@ -1800,8 +1796,8 @@ type BTPDetailPermission =
   | 'detail:phone'
   | 'detail:address'
   | 'detail:taxNo'
-  | 'detail:dob' // a person's
-  | 'detail:registrationNumber'; // an organisation's
+  | 'detail:dob' // a date of birth
+  | 'detail:registrationNumber'; // a registration number
 type BTPPermissionName = BTPSendPermission | BTPDetailPermission;
 
 interface BTPPermission {

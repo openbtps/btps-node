@@ -39,8 +39,8 @@ it the way an app's sign-in screen shows what it will get:
 - **What it may send:** each document type by name (`send:invoice`,
   `send:receipt`, `send:payslip`, `send:letter`, `send:agreement`).
 - **Which details it may hold:** chosen one by one (legal name, profile, email,
-  phone, address, tax number, date of birth, registration number). Each side
-  gives what it asks for.
+  phone, address, tax number, date of birth, registration number). Whether a
+  request must give back what it asks is its receiver's decision.
 - **Required or optional:** a grant that leaves out a required permission is
   refused; optional ones can be granted or left out.
 - **Kept up to date:** each side can be told when the other's details change,

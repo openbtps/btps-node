@@ -200,14 +200,23 @@ describe('every grant and request on the envelope, for each kind of address', ()
     expect(takes({ ...envelope('TRUST_REQ', {}), version: '1.1.0' })).toBe(true);
   });
 
-  it("grants any names but the other kind's own identity detail", () => {
+  it('takes any names granted or given, by either kind: what a party shares is its own to decide', () => {
     for (const entityType of ENTITY_TYPES) {
-      const other = IDENTITY_DETAIL[entityType === 'person' ? 'organisation' : 'person'];
       for (const granted of GRANTS.filter((names) => names.length > 0)) {
         expect(
           takes(envelope('TRUST_RES', { granted, entityType })),
           `${entityType} granting [${granted.join(', ')}]`,
-        ).toBe(!granted.includes(other));
+        ).toBe(true);
+      }
+      const permissions = [
+        { name: 'send:invoice', required: true },
+        { name: 'detail:email', required: false },
+      ];
+      for (const given of [['detail:dob'], ['detail:registrationNumber']]) {
+        expect(
+          takes(envelope('TRUST_REQ', { permissions, entityType, given })),
+          `${entityType} giving [${given.join(', ')}]`,
+        ).toBe(true);
       }
     }
   });

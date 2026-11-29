@@ -1443,7 +1443,7 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 | `CONTROL_ACTIONS`                  | `'QUIT'`, `'PING'`                                                                                                                                                                                                                                                              |
 | `DETAILS_ARTIFACT_TYPES`           | Since 1.2: `'DETAILS_CHANGED'`, `'DETAILS_REQ'`, `'DETAILS_RES'`. Also from `@btps/sdk/trust`                                                                                                                                                                                   |
 | `PERMISSION_ENVELOPE_FIELDS`       | Since 1.2: each envelope field of trust permissions and the artifact types it is on: `permissions`, `given`, `change` on `TRUST_REQ`; `granted` on `TRUST_RES`; `entityType` on both; `documentType` on `BTPS_DOC`; `details` on the details types. Also from `@btps/sdk/trust` |
-| `IDENTITY_DETAIL`                  | Since 1.2: the one detail each kind gives that the other never does: `person` → `'detail:dob'`, `organisation` → `'detail:registrationNumber'`. Also from `@btps/sdk/trust`                                                                                                     |
+| `IDENTITY_DETAIL`                  | Since 1.2: what `detailsOwed` counts as each kind's return: `person` → `'detail:dob'`, `organisation` → `'detail:registrationNumber'`. Not a protocol rule: either kind may give either. Also from `@btps/sdk/trust`                                                            |
 
 ---
 
@@ -2017,6 +2017,29 @@ Since 1.2. What a platform saves on its trust records. The BTPS server only read
 import { trustPermissionsFromResponse } from '@btps/sdk/trust';
 const saved = trustPermissionsFromResponse(response, request);
 if (saved) await trustStore.update(trustId, { permissions: saved.requester });
+```
+
+---
+
+### detailsOwed
+
+```ts
+detailsOwed(
+  permissions: readonly { name: string }[],
+  entityType: BTPEntityType,
+  given?: readonly string[]
+): { asked: string; owed: string }[]
+```
+
+**Description:**
+Since 1.2. The details a trust request asks for and does not give back: for each `detail:` name in `permissions`, `asked` is the name, and `owed` is the detail of its own that would give it back. Between a person and an organisation, it counts `detail:dob` and `detail:registrationNumber` as each other's return, so a person asking for `detail:registrationNumber` owes its `detail:dob`. That is only how the helper counts, for a platform that wants that rule, not a protocol rule. `entityType` is the requester's, and `given` defaults to none. Empty when the request gives back everything it asks. It enforces nothing: BTPS refuses no request for what it gives back, and a platform with a rule of its own applies it ([Holding requests to your own rule](../features/trustPermissions.md#holding-requests-to-your-own-rule)).
+
+**Example:**
+
+```js
+import { detailsOwed } from '@btps/sdk/trust';
+const [owed] = detailsOwed(artifact.permissions, artifact.entityType, artifact.given);
+if (owed) console.log(`asks for ${owed.asked} without giving ${owed.owed}`);
 ```
 
 ---

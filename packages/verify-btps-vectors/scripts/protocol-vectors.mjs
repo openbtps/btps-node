@@ -2107,7 +2107,7 @@ export function trustPermissions() {
   });
   return {
     description:
-      "BTPS 1.2 trust permissions. Every permission name travels on the transporter envelope, signed and readable, so the BTPS server checks it on arrival without decrypting; only the values are encrypted. A name is `send:<invoice|receipt|payslip|letter>` or `detail:<legalName|profile|email|phone|address|taxNo|dob|registrationNumber>`, and nothing else. A `TRUST_REQ` carries `permissions: [{ name, required }]`, one flat list in which the prefix says each name's kind, each name once and at least one `send:` name, `entityType` (person or organisation) and `given`, the `detail:` names the sender offers about itself as permissions, (1.1's always-present `name`, `email` and `phone` are listed only when asked for). A person may give `detail:dob` and an organisation `detail:registrationNumber`, never the other, by the sender's envelope `entityType`. What a request gives back for what it asks is its receiver's to decide, its platform's or its user's, never BTPS's: no server refuses a request for it. A `1.2.0` `TRUST_REQ` always carries `permissions`; one that asks for everything is a `1.1.0` request. `change: true` marks a change to an active trust. A `TRUST_RES` carries `granted`, the names given, and the responder's `entityType`, which decides which of `detail:dob` and `detail:registrationNumber` it may grant; a rejected one carries no `granted`, and may omit `entityType`. A `BTPS_DOC` under a trust with permissions carries `documentType`. All are 1.2.0 only. The values: a request's 1.1 fields hold what 1.1 has a field for (`name` is `detail:legalName`; `email`, `phone`, `address`; `displayName`, `logoUrl` and `websiteUrl` are `detail:profile`) and `own` holds the rest by name; a response's `details` holds each granted detail by name; `taxNo` and `registrationNumber` are `{ number, country }`, `dob` is `YYYY-MM-DD`, and `detail:profile` in a response is `{ displayName, logo?: { sha256, source }, website? }`. A document holding a value is encrypted, and so is a request that gives a detail or an answer that grants one, since its values are in its document (a request's 1.1 fields included). `envelopes` are checked by the transporter schema; `opened` by `trustRequestProblem` or `trustResponseProblem`, on the decrypted document; `grant` by `trustGrantProblem(response, requesterRecord)`; `documentType` by `documentTypeProblem(artifact, receiverRecord)`. A record is the part of the trust record the check reads: `status` and `permissions: { requested, granted, detailsHeld, detailsShared, pendingChange? }`; a record without `permissions` is a 1.1 trust.",
+      "BTPS 1.2 trust permissions. Every permission name travels on the transporter envelope, signed and readable, so the BTPS server checks it on arrival without decrypting; only the values are encrypted. A name is `send:<invoice|receipt|payslip|letter>` or `detail:<legalName|profile|email|phone|address|taxNo|dob|registrationNumber>`, and nothing else. A `TRUST_REQ` carries `permissions: [{ name, required }]`, one flat list in which the prefix says each name's kind, each name once and at least one `send:` name, `entityType` (person or organisation) and `given`, the `detail:` names the sender offers about itself as permissions, (1.1's always-present `name`, `email` and `phone` are listed only when asked for). What a request gives back for what it asks is its receiver's to decide, its platform's or its user's, never BTPS's: no server refuses a request for it. A `1.2.0` `TRUST_REQ` always carries `permissions`; one that asks for everything is a `1.1.0` request. `change: true` marks a change to an active trust. A `TRUST_RES` carries `granted`, the names given, and the responder's `entityType`; a rejected one carries no `granted`, and may omit `entityType`. A `BTPS_DOC` under a trust with permissions carries `documentType`. All are 1.2.0 only. The values: a request's 1.1 fields hold what 1.1 has a field for (`name` is `detail:legalName`; `email`, `phone`, `address`; `displayName`, `logoUrl` and `websiteUrl` are `detail:profile`) and `own` holds the rest by name; a response's `details` holds each granted detail by name; `taxNo` and `registrationNumber` are `{ number, country }`, `dob` is `YYYY-MM-DD`, and `detail:profile` in a response is `{ displayName, logo?: { sha256, source }, website? }`. A document holding a value is encrypted, and so is a request that gives a detail or an answer that grants one, since its values are in its document (a request's 1.1 fields included). `envelopes` are checked by the transporter schema; `opened` by `trustRequestProblem` or `trustResponseProblem`, on the decrypted document; `grant` by `trustGrantProblem(response, requesterRecord)`; `documentType` by `documentTypeProblem(artifact, receiverRecord)`. A record is the part of the trust record the check reads: `status` and `permissions: { requested, granted, detailsHeld, detailsShared, pendingChange? }`; a record without `permissions` is a 1.1 trust.",
     envelopes: [
       named('request', request, 'accept'),
       named(
@@ -2278,14 +2278,14 @@ export function trustPermissions() {
       named(
         'request-from-a-person-giving-a-registration-number',
         fromAPerson([ask('detail:dob')], { given: [...personGiven, 'detail:registrationNumber'] }),
-        'refuse',
-        'a person gives detail:dob, never detail:registrationNumber',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'request-from-an-organisation-giving-a-date-of-birth',
         { ...request, given: [...given, 'detail:dob'] },
-        'refuse',
-        'an organisation gives detail:registrationNumber, never detail:dob',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'request-asking-an-identity',
@@ -2369,14 +2369,14 @@ export function trustPermissions() {
       named(
         'response-from-a-person-granting-a-registration-number',
         granting(response, 'detail:registrationNumber'),
-        'refuse',
-        'a person grants detail:dob, never detail:registrationNumber',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'response-from-an-organisation-granting-a-date-of-birth',
         granting(fromAnOrganisation, 'detail:dob'),
-        'refuse',
-        'an organisation grants detail:registrationNumber, never detail:dob',
+        'accept',
+        "which details a party gives or grants is its own and its receiver's to decide, never BTPS's",
       ),
       named(
         'response-rejecting-with-granted',
