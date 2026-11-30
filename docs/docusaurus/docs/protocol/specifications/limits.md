@@ -696,8 +696,8 @@ took about 164 MB, and two sent at once on one connection about 22 MB. The
 bytes on the wire are the same, so a receiver of any version sees nothing
 different. A line that cannot be written, because the connection closed
 mid-line, answers its send with `BTP_ERROR_CONNECTION_CLOSED`. A sender may
-also give the document's text in pieces (`send(artifact, timeoutMs, document)`,
-`transport(to, artifact, clientOptions, document)`, with the artifact's own
+also give the document's text in pieces (`send(artifact, timeoutMs, documentPieces)`,
+`transport(to, artifact, clientOptions, documentPieces)`, with the artifact's own
 `document` as `''`), so it never holds the ciphertext as one string either
 ([send](../../sdk/classApiReference.md#send)). This changes only the sender: a
 receiving server without `documentsOnDisk` still holds about three times an

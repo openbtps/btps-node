@@ -588,7 +588,7 @@ export class BtpsClient {
       resolve: (v: BTPClientResponse) => void;
       timeout: NodeJS.Timeout;
     },
-    document?: BTPDocumentPieces,
+    documentPieces?: BTPDocumentPieces,
   ): void {
     const { isValid, error } = this.validateArtifact(artifact);
     if (!isValid) {
@@ -618,7 +618,7 @@ export class BtpsClient {
     // Written after the lines before it on this connection, a piece at a time (writeLine). One that cannot be
     // written is this send's error; the connection's own end answers every send written to it as before.
     const written = (this.writing.get(socket) ?? Promise.resolve())
-      .then(() => this.writeLine(socket, artifact, document))
+      .then(() => this.writeLine(socket, artifact, documentPieces))
       .catch((error: unknown) => {
         this.processResolveOnError(
           artifact.id,
@@ -632,17 +632,20 @@ export class BtpsClient {
   /**
    * One artifact's line, `JSON.stringify(artifact) + '\n'`, written a piece at a time (linePieces), each waiting while
    * the connection's buffer is full: an artifact carrying tens of megabytes is never made into one string, nor one
-   * buffer, to be sent. The bytes written are the same. With `document`, an encrypted artifact's document is written
+   * buffer, to be sent. The bytes written are the same. With `documentPieces`, an encrypted artifact's document is written
    * from its text in pieces (linePiecesWithDocument), never held whole. A line that fails once some of it is written
    * ends its connection, so a receiver never reads it as a whole line; every send written to it is answered so.
    */
   protected async writeLine(
     socket: TLSSocket,
     artifact: BTPArtifact,
-    document?: BTPDocumentPieces,
+    documentPieces?: BTPDocumentPieces,
   ): Promise<void> {
-    const pieces = document
-      ? linePiecesWithDocument(artifact as unknown as Record<string, unknown>, document.pieces())
+    const pieces = documentPieces
+      ? linePiecesWithDocument(
+          artifact as unknown as Record<string, unknown>,
+          documentPieces.pieces(),
+        )
       : linePieces(artifact);
     let written = false;
     try {
@@ -670,10 +673,10 @@ export class BtpsClient {
     artifact: BTPArtifact;
     resolve: (v: BTPClientResponse) => void;
     timeoutMs: number;
-    document?: BTPDocumentPieces;
+    documentPieces?: BTPDocumentPieces;
   }) {
     // Ensure socket
-    const { artifact, resolve, timeoutMs, document } = job;
+    const { artifact, resolve, timeoutMs, documentPieces } = job;
     const id = artifact.id;
     const timeout = setTimeout(() => {
       if (this.queue.has(id)) this.queue.delete(id);
@@ -710,7 +713,7 @@ export class BtpsClient {
     // Keep process alive while there are pending requests
     socket.ref();
     pending.socket = socket;
-    this.sendArtifact(artifact, { resolve, timeout }, document);
+    this.sendArtifact(artifact, { resolve, timeout }, documentPieces);
   }
 
   /**
@@ -912,14 +915,14 @@ export class BtpsClient {
    * Send the artifact to the server
    * @param artifact - The artifact to send
    * @param timeoutMs - How long to wait for the answer, in ms: the client's `replyTimeoutMs` by default, never below 10000
-   * @param document - Since 1.2: an encrypted artifact's document as its text in pieces, written in its place and never
+   * @param documentPieces - Since 1.2: an encrypted artifact's document as its text in pieces, written in its place and never
    * held whole; the artifact's own `document` is then the empty string
    * @returns The response from the server
    */
   async send(
     artifact: BTPArtifact,
     timeoutMs?: number,
-    document?: BTPDocumentPieces,
+    documentPieces?: BTPDocumentPieces,
   ): Promise<BTPClientResponse> {
     timeoutMs =
       timeoutMs === undefined
@@ -937,7 +940,7 @@ export class BtpsClient {
       return this.buildClientErrorResponse(error, 'response');
     }
     const record = artifact as unknown as Record<string, unknown>;
-    if (document && (!record.encryption || record.document !== '')) {
+    if (documentPieces && (!record.encryption || record.document !== '')) {
       return this.buildClientErrorResponse(
         new BTPErrorException(BTP_ERROR_VALIDATION, {
           cause:
@@ -953,7 +956,7 @@ export class BtpsClient {
     artifact.issuedAt = artifact.issuedAt ?? new Date().toISOString();
 
     return await new Promise<BTPClientResponse>((resolve) => {
-      const job = { artifact, resolve, timeoutMs, document };
+      const job = { artifact, resolve, timeoutMs, documentPieces };
 
       if (this.queue.size < (this.options.maxQueue ?? 100)) {
         void this.dispatch(job);

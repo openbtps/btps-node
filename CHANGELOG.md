@@ -65,12 +65,12 @@ released in step, unchanged.
   collection; 1 MiB pieces piled up (about 90 MB of dead buffers at the
   four-at-once peak, measured).
 - **Sending an encrypted document from its text in pieces.**
-  `BtpsClient.send(artifact, timeoutMs?, document?)` and
-  `BtpsTransporter.transport(to, artifact, clientOptions?, document?)` take a
+  `BtpsClient.send(artifact, timeoutMs?, documentPieces?)` and
+  `BtpsTransporter.transport(to, artifact, clientOptions?, documentPieces?)` take a
   `BTPDocumentPieces`, `{ pieces: () => AsyncIterable<string> |
   Iterable<string> }` (`@btps/sdk/client`): an encrypted artifact whose own
   `document` is `''` has its text written in its place, on the wire, from
-  `document.pieces()`, each piece checked as base64 (padding only at its very
+  `documentPieces.pieces()`, each piece checked as base64 (padding only at its very
   end). A non-encrypted artifact, or one whose `document` is not `''`, is
   refused with `BTP_ERROR_VALIDATION`, as is a piece that is not base64. A
   line that fails once begun ends its connection, and every send on it is
