@@ -395,6 +395,7 @@ default and at least 1 MB), and `maxArtifactsInFlight` is 2 by default (in
 | `maxInFlightPerConnection` | 32                | 1         | how many requests one connection may have handled at once                                   |
 | `maxArtifactsInFlight`     | 2                 | 1         | since 1.2: how many artifacts the whole server may read and handle at once                  |
 | `maxArtifactsWaiting`      | 100               | 0         | since 1.2: how many artifacts may wait for a place                                          |
+| `documentsOnDisk`          | not set           |           | since 1.2, opt-in: an encrypted document of more than `aboveBytes` (default 1 MiB, minimum 4,096) is written to a file under `dir` as it arrives, never held in memory (see Large documents) |
 | `keyChainCacheSeconds`     | 300 (5 minutes)   | 0         | since 1.2: how long others may keep this server's own identities' key chains, at most 3,600 |
 | `maxAttachments`           | 20 of each type   | 20        | since 1.2: attachments in a `1.2.0` document, by type, at most 1,000 (see Attachments)      |
 
@@ -461,8 +462,13 @@ answer is signed for it.
 Since 1.2, a server also limits how many artifacts it reads and handles at
 once over every connection, with `maxArtifactsInFlight`: 2 by default. An
 artifact takes a place before its first byte is read, and gives it up once
-its answer is written. Two artifacts of the 64 MB every server takes need
-about 380 MB, so a server that sets nothing fits a 512 MB container.
+its answer is written. Without `documentsOnDisk`, a server holds about three
+times an artifact's size while it reads and checks it: two artifacts of the
+64 MB every server takes need about 380 MB, so a server that sets nothing fits
+a 512 MB container. With `documentsOnDisk` set, a server holds a few MB for
+each artifact in flight, whatever its size, and `maxArtifactsInFlight` is
+sized by connections and CPU rather than memory
+([Without holding the document](#large-documents)).
 
 A place is held until its artifact is answered (its verification, its key
 lookups, the handler), whatever its size. A busy server raises
@@ -542,7 +548,9 @@ The exported defaults are `DEFAULT_MAX_ARTIFACT_SIZE_KB`,
 since 1.2, `DEFAULT_MAX_ARTIFACTS_IN_FLIGHT` and
 `DEFAULT_MAX_ARTIFACTS_WAITING`, from `@btps/sdk/server/core`. The protocol's
 fixed values are exported beside them (see
-[Fixed by the protocol](#fixed-by-the-protocol)).
+[Fixed by the protocol](#fixed-by-the-protocol)). `documentsOnDisk`'s
+default and minimum, `DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES` (1 MiB) and
+`MIN_DOCUMENTS_ON_DISK_ABOVE_BYTES` (4,096), are from `@btps/sdk/server`.
 
 #### Large documents
 
@@ -574,22 +582,98 @@ export const largeDocumentServer = (options: BtpsServerOptions) =>
   new BtpsServer({ ...options, maxArtifactSizeKb: MAX_ARTIFACT_SIZE_KB });
 ```
 
-**The cost.** A BTPS server reads each artifact as one line, and holds it whole
-while it is parsed and its signature verified. The memory one artifact takes is
-several times its size (about three times, measured). Size the server for that, and limit how many large artifacts it takes at once:
+**The cost, without `documentsOnDisk`.** A BTPS server reads each artifact as
+one line, and holds it whole while it is parsed and its signature verified. The
+memory one artifact takes is several times its size (about three times,
+measured): the line's bytes, the line as a string, a parsed copy of the
+document and the strict-JSON check's copy, at once. Size the server for that,
+and limit how many large artifacts it takes at once:
 `maxInFlightPerConnection` bounds how many one connection has handled at once,
 and, since 1.2, `maxArtifactsInFlight` bounds how many the whole server takes,
 with the rest queued and then refused with 503
 ([Artifacts across the server](#artifacts-across-the-server)). Set it at about
 the memory you have for artifacts ÷ (3 × the largest artifact you accept). For
 more at once, run more server instances behind a load balancer, each with its
-own places. Chunked encryption, in a later release, is what removes this cost.
+own places. For a server that holds its documents in memory, chunked
+encryption, in a later release, is what removes this cost; since 1.2, a server
+can instead write them to disk as they arrive, below.
+
+**Without holding the document.** Since 1.2, `documentsOnDisk` writes an
+encrypted document to a file as it arrives, in place of holding it in memory.
+It is opt-in: not set, nothing changes. When set, a transporter artifact's
+`document` that is a string (an encrypted document; an unencrypted one is an
+object and is never affected) of more than `aboveBytes` (default 1 MiB,
+`DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES`; minimum 4,096,
+`MIN_DOCUMENTS_ON_DISK_ABOVE_BYTES`) is written to a file under `dir` (default
+the system's temporary directory) by a byte-level reader in the line framer,
+as the bytes come. The server never holds the document: not as bytes, not as
+the line's string, not as the parsed value. A word stands in the line in its
+place. The file is mode `0600`, named `btps-document-<uuid>`, and created only
+if no file of that name exists.
+
+```ts check
+import {
+  BtpsServer,
+  DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES,
+  type BtpsServerOptions,
+} from '@btps/sdk/server';
+
+// An encrypted document over 1 MiB is written to a file under /var/btps/documents
+// as it arrives, and the server holds a few MB for each artifact, whatever its size.
+export const flatMemoryServer = (options: BtpsServerOptions) =>
+  new BtpsServer({
+    ...options,
+    documentsOnDisk: { aboveBytes: DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES, dir: '/var/btps/documents' },
+    maxArtifactsInFlight: 4, // sized by connections and CPU, not memory
+  });
+```
+
+The artifact's `document` is then a `BTPDocumentOnDisk`: `{ onDisk: true, path,
+byteLength, length, base64, pieces(), stream(), text(), discard() }`, its text
+read a piece at a time (about 64 KiB each) from the file. The type of
+`BTPTransporterArtifact.document` stays `BTPDocType | string`, so existing
+middleware compiles; `isDocumentOnDisk` (`@btps/sdk/server`) tells the two
+apart. `base64` says whether the text is base64 as an encrypted document is:
+its alphabet, in fours, padded at most twice. The server removes the file once
+the artifact is answered; a handler or middleware reads it before then. A
+middleware that only reads `artifact.document` as a string must be changed
+before the option is turned on, which is why it is opt-in
+([Reading a large document](../../server/middlewares.md#reading-a-large-document)).
+
+The signature is checked from the file a piece at a time
+(`verifySignatureStream`), with exactly the same answer as before; a delegated
+artifact's signatures too. `maxArtifactSizeKb` still counts every byte of the
+line, document included. `rawPacket` in the middleware context holds the line
+with the stand-in word; `lineBytes`, new, is the line's true bytes on the wire,
+its newline not counted, and is always set. A `document` string that contains
+a JSON escape (never an encrypted one) is read back whole after the line ends,
+so for it nothing changes. The wire is unchanged: 1.1 and 1.2 senders see
+nothing different.
+
+**Measured** (2026-11-30) with a real 52 MB encrypted agreement carrying six
+PDFs, 28 MB of files, received by `BtpsServer` with a middleware that hashes
+and stores the arrival a piece at a time, the sender in another process, Node
+24 in a container with a hard 256 MB memory limit
+(`--max-old-space-size=160 --max-semi-space-size=8`). Before, holding the line
+whole, one 52 MB artifact was killed by the container: the line's bytes, the
+line as a string (kept as `rawPacket`), a parsed copy of the document and the
+strict-JSON check's copy came to well over 150 MB for one artifact. With
+`documentsOnDisk`: the process idle at 134 to 137 MB RSS (each run's own, before
+its first artifact); one artifact peaked at 155.8 MB RSS (+19 MB), heap
+unchanged; four 52 MB artifacts at once
+(`maxArtifactsInFlight: 4`) peaked at 179.4 MB RSS (+46 MB), heap 31 →
+31.5 MB, external memory 48 MB at peak (socket and file buffers). So with the
+option a server holds a few MB for each artifact in flight, whatever its size,
+and `maxArtifactsInFlight` is sized by connections and CPU, not memory. Pieces
+are 64 KiB because V8 keeps a string or buffer past about 128 KB in its
+large-object space, freed only by a full collection: 1 MiB pieces piled up
+(about 90 MB of dead buffers at the four-at-once peak, measured).
 
 **Why the default is 64 MB.** Since 1.2, it is what every server takes, so a
-sender within it is never refused for its size. A 64 MB artifact takes about
-190 MB of the server's memory while it is read, and with `maxArtifactsInFlight`
-at its default of 2, a server nobody configured needs about 380 MB for
-artifacts.
+sender within it is never refused for its size. Without `documentsOnDisk`, a
+64 MB artifact takes about 190 MB of the server's memory while it is read, and
+with `maxArtifactsInFlight` at its default of 2, a server nobody configured
+needs about 380 MB for artifacts.
 
 **After receipt,** a platform does not have to hold the document whole again.
 With the stream functions, it views, stores or forwards it a piece at a time
@@ -611,9 +695,14 @@ a 50 MB encrypted agreement (six PDFs, 28 MB of files): one send took about
 took about 164 MB, and two sent at once on one connection about 22 MB. The
 bytes on the wire are the same, so a receiver of any version sees nothing
 different. A line that cannot be written, because the connection closed
-mid-line, answers its send with `BTP_ERROR_CONNECTION_CLOSED`. This changes
-only the sender: a receiving server still holds about three times an artifact
-while it reads and checks it.
+mid-line, answers its send with `BTP_ERROR_CONNECTION_CLOSED`. A sender may
+also give the document's text in pieces (`send(artifact, timeoutMs, document)`,
+`transport(to, artifact, clientOptions, document)`, with the artifact's own
+`document` as `''`), so it never holds the ciphertext as one string either
+([send](../../sdk/classApiReference.md#send)). This changes only the sender: a
+receiving server without `documentsOnDisk` still holds about three times an
+artifact while it reads and checks it; with it, a few MB for each artifact,
+whatever its size ([Without holding the document](#large-documents)).
 
 ## Client and transporter settings
 

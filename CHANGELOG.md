@@ -7,9 +7,77 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
 
 `BtpsClient` sends a large artifact without holding it twice: it writes the
-artifact's line a piece at a time instead of as one string. The bytes on the
-wire are unchanged. Everything else is as in rc.3.6 below;
-`@btps/boundview` is released in step, unchanged.
+artifact's line a piece at a time instead of as one string, and can write an
+encrypted document from its text in pieces, never held whole. `BtpsServer` can
+receive one without holding it at all: with `documentsOnDisk`, opt-in, an
+encrypted document is written to a file as it arrives, and the server holds a
+few MB for each artifact in flight, whatever its size. The bytes on the wire
+are unchanged. Everything else is as in rc.3.6 below; `@btps/boundview` is
+released in step, unchanged.
+
+### Added
+
+- **Receiving a large artifact without holding it.**
+  `BtpsServerOptions.documentsOnDisk`, `{ aboveBytes?, dir? }`, opt-in: not
+  set, nothing changes. When set, a transporter artifact's top-level `document`
+  that is a string (an encrypted document; an unencrypted one is an object and
+  is never affected) of more than `aboveBytes` (default 1 MiB,
+  `DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES`; minimum 4096,
+  `MIN_DOCUMENTS_ON_DISK_ABOVE_BYTES`, both from `@btps/sdk/server`) is
+  written to a file under `dir` (default `os.tmpdir()`) as it arrives, by a
+  byte-level reader in the line framer: the server never holds the document,
+  not as bytes, not as the line's string, not as the parsed value. A word
+  stands in the line in its place. The file is mode 0600, named
+  `btps-document-<uuid>`, created with `wx`. `artifact.document` is then a
+  `BTPDocumentOnDisk`: `{ onDisk: true, path, byteLength, length, base64,
+  pieces(), stream(), text(), discard() }`, `pieces()` about 64 KiB each. The
+  type of `BTPTransporterArtifact.document` stays `BTPDocType | string`, so
+  existing middleware compiles; `isDocumentOnDisk` (`@btps/sdk/server`) tells.
+  `base64` says whether the text is base64 as an encrypted document is. The
+  server removes the file once the artifact is answered; a handler or
+  middleware reads it before then. A middleware that only reads
+  `artifact.document` as a string must be changed before the option is turned
+  on, which is why it is opt-in. The signature is checked from the file a
+  piece at a time (`verifySignatureStream`), with exactly the same answer as
+  before, delegated artifacts too. `maxArtifactSizeKb` still counts every byte
+  of the line, document included. `rawPacket` holds the line with the stand-in
+  word; `BTPContext.lineBytes`, new and always set, is the line's true bytes
+  on the wire, newline not counted. A `document` string that contains a JSON
+  escape (never an encrypted one) is read back whole after the line ends, so
+  for it nothing changes. The wire is unchanged: 1.1 and 1.2 senders see
+  nothing different. Measured 2026-11-30 with a real 52 MB encrypted
+  agreement carrying six PDFs (28 MB of files), the receiving server a real
+  `BtpsServer` with a middleware that hashes and stores the arrival a piece at
+  a time, the sender in another process, Node 24 in a Docker container with a
+  hard 256 MB memory limit (`--max-old-space-size=160
+  --max-semi-space-size=8`). Before, holding the line whole, one 52 MB
+  artifact was killed by the container (OOM): the line's bytes, the line as a
+  string (kept as `rawPacket`), a parsed copy of the document and the
+  strict-JSON check's copy, well over 150 MB for one artifact. After: process
+  idle 134 to 137 MB RSS (each run's own, before its first artifact); one
+  artifact peak 155.8 MB RSS (+19 MB), heap unchanged;
+  four 52 MB artifacts at once (`maxArtifactsInFlight: 4`) peak 179.4 MB RSS
+  (+46 MB), heap 31 → 31.5 MB, external memory peak 48 MB (socket and file
+  buffers). So with the option a server holds a few MB for each artifact in
+  flight whatever its size, and `maxArtifactsInFlight` is sized by
+  connections and CPU, not memory. Pieces are 64 KiB because V8 keeps a string
+  or buffer past about 128 KB in large-object space, freed only by a full
+  collection; 1 MiB pieces piled up (about 90 MB of dead buffers at the
+  four-at-once peak, measured).
+- **Sending an encrypted document from its text in pieces.**
+  `BtpsClient.send(artifact, timeoutMs?, document?)` and
+  `BtpsTransporter.transport(to, artifact, clientOptions?, document?)` take a
+  `BTPDocumentPieces`, `{ pieces: () => AsyncIterable<string> |
+  Iterable<string> }` (`@btps/sdk/client`): an encrypted artifact whose own
+  `document` is `''` has its text written in its place, on the wire, from
+  `document.pieces()`, each piece checked as base64 (padding only at its very
+  end). A non-encrypted artifact, or one whose `document` is not `''`, is
+  refused with `BTP_ERROR_VALIDATION`, as is a piece that is not base64. A
+  line that fails once begun ends its connection, and every send on it is
+  answered. The bytes on the wire are identical to sending the whole
+  artifact, so receivers of any version see nothing different. The sender
+  never holds the ciphertext as one string: it streams it from a file, or
+  from `encryptBtpPayloadStream` a piece at a time.
 
 ### Changed
 
@@ -33,8 +101,9 @@ wire are unchanged. Everything else is as in rc.3.6 below;
   encrypted artifact), Node with `--max-old-space-size=320`: the sending
   process's extra memory for one send +164 → +21 MB, and for two sent at
   once on one connection +164 → +22 MB (heap +150 → +16 MB), in the same
-  time. A receiving server still holds about three times an artifact while
-  it reads and checks it.
+  time. A receiving server without `documentsOnDisk` still holds about three
+  times an artifact while it reads and checks it; with it (Added, above), a
+  few MB for each, whatever its size.
 
 ## [1.2.0-rc.3.6] — 2026-11-29 (beta, release candidate)
 

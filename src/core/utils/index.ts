@@ -18,6 +18,7 @@ import {
 } from '@core/server/constants/btps-protocol.js';
 import { createHash } from 'crypto';
 import { transformToBTPErrorException } from '@core/error/index.js';
+import type { BTPDocumentOnDisk } from '@core/server/types.js';
 
 export * from './types.js';
 
@@ -152,6 +153,17 @@ export const resolvePublicKey = async (
 ): Promise<string | undefined> => {
   return (await getDnsIdentityParts(identity, selector, 'pem')) as string | undefined;
 };
+
+/**
+ * Since 1.2: whether an artifact's `document` is one the server wrote to a file as it arrived
+ * (`BtpsServerOptions.documentsOnDisk`), to read a piece at a time, rather than the string itself.
+ */
+export const isDocumentOnDisk = (value: unknown): value is BTPDocumentOnDisk =>
+  typeof value === 'object' &&
+  value !== null &&
+  (value as { onDisk?: unknown }).onDisk === true &&
+  typeof (value as { path?: unknown }).path === 'string' &&
+  typeof (value as { pieces?: unknown }).pieces === 'function';
 
 /**
  * Checks if the artifact is a BTP transport artifact

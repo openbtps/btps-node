@@ -22,6 +22,7 @@ import { BTP_LINE_PIECE_LENGTH } from '../core/framing/index.js';
 import { BTP_PROTOCOL_VERSION } from '../core/server/constants/index.js';
 import { pemToBase64 } from '../core/utils/index.js';
 import {
+  BTPErrorException,
   BTP_ERROR_CONNECTION_CLOSED,
   BTP_ERROR_CONNECTION_ENDED,
   BTP_ERROR_IDENTITY,
@@ -406,6 +407,64 @@ describe('a client sending a large artifact', () => {
     expect(two.response?.reqId).toBe('second');
     expect(connections).toHaveLength(1);
     expect(lines).toEqual([JSON.stringify(first), JSON.stringify(second)]);
+  });
+
+  /** Its document's text, as it is read back from where it was written: in pieces of uneven length. */
+  const inPieces = (text: string) => () =>
+    (async function* () {
+      for (let at = 0; at < text.length; at += 777_777) yield text.slice(at, at + 777_777);
+    })();
+
+  it('writes an encrypted document given in pieces in its place: the same line as the whole artifact', async () => {
+    const { tcp, lines } = await receiver(echo);
+    track(tcp);
+    const client = track(clientFor());
+    const whole = largeArtifact('in-pieces') as unknown as Record<string, unknown>;
+    const text = whole.document as string;
+    const envelope = { ...whole, document: '' } as unknown as BTPArtifact;
+
+    const { response, error } = await client.send(envelope, undefined, { pieces: inPieces(text) });
+
+    expect(error).toBeUndefined();
+    expect(response?.reqId).toBe('in-pieces');
+    expect(lines[0]).toBe(JSON.stringify({ ...whole, document: text }));
+  });
+
+  it('ends the connection when a piece is not base64, so no receiver reads it as a line', async () => {
+    const { tcp, lines, connections } = await receiver(echo);
+    track(tcp);
+    const client = track(clientFor());
+    const envelope = {
+      ...(largeArtifact('broken') as object),
+      document: '',
+    } as unknown as BTPArtifact;
+    const pieces = () =>
+      (async function* () {
+        yield 'QUJD';
+        yield 'not base64!';
+      })();
+
+    const { response, error } = await client.send(envelope, undefined, { pieces });
+
+    expect(response).toBeUndefined();
+    expect(error).toBeInstanceOf(BTPErrorException);
+    await vi.waitFor(() => expect(connections[0]?.destroyed).toBe(true));
+    expect(lines).toHaveLength(0);
+  });
+
+  it('refuses a document in pieces for an artifact that is not encrypted, or whose own document is not empty', async () => {
+    const { tcp, lines } = await receiver(echo);
+    track(tcp);
+    const client = track(clientFor());
+    const encrypted = largeArtifact('kept') as unknown as Record<string, unknown>;
+    const pieces = { pieces: () => ['QUJD'] };
+
+    const notEmpty = await client.send(encrypted as unknown as BTPArtifact, undefined, pieces);
+    const plain = await client.send({ ...artifact('plain') } as BTPArtifact, undefined, pieces);
+
+    expect(notEmpty.error).toBeInstanceOf(BTPErrorException);
+    expect(plain.error).toBeInstanceOf(BTPErrorException);
+    expect(lines).toHaveLength(0);
   });
 });
 

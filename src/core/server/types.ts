@@ -5,6 +5,7 @@
  * https://www.apache.org/licenses/LICENSE-2.0
  */
 
+import type { Readable } from 'stream';
 import { BTPSignature, BTPEncryption } from '@core/crypto/types.js';
 import {
   BTPCosignature,
@@ -163,7 +164,39 @@ export interface BTPAgentArtifact extends BTPGenericArtifact<BTPAgentDocument> {
   encryption: BTPEncryption | null;
 }
 
+/**
+ * Since 1.2: an encrypted document a server wrote to a file as it arrived, in place of holding it in
+ * memory (`BtpsServerOptions.documentsOnDisk`). Only a `document` that is a string, as an encrypted
+ * one is, is ever written so; an unencrypted document is an object and arrives as it always did.
+ * The file holds the string's text as UTF-8, which for an encrypted document is its base64, a byte
+ * a character. The server removes the file once the artifact is answered: read it before then.
+ */
+export interface BTPDocumentOnDisk {
+  readonly onDisk: true;
+  /** The file holding the document's text. */
+  readonly path: string;
+  /** Bytes in the file. */
+  readonly byteLength: number;
+  /** The text's length, as `string.length` has it. */
+  readonly length: number;
+  /** Whether the text is base64 as an encrypted document is: its alphabet, in fours, padded at most twice. */
+  readonly base64: boolean;
+  /** The text a piece at a time, about 64 KiB each: what `verifySignatureStream` and `decryptBtpPayloadStream` take. */
+  pieces(): AsyncIterable<string>;
+  /** The file's bytes as a stream. */
+  stream(): Readable;
+  /** The whole text, read into memory. */
+  text(): Promise<string>;
+  /** Removes the file now, before the server would. Reading after this fails. */
+  discard(): Promise<void>;
+}
+
 export interface BTPTransporterArtifact extends BTPGenericArtifact<BTPDocType | string> {
+  /**
+   * Its document. Since 1.2, on a server with `documentsOnDisk` set, an encrypted document past the
+   * size set arrives as a `BTPDocumentOnDisk` in this place (`isDocumentOnDisk` tells it from the
+   * string); the type stays as it was so that middleware written before compiles as it did.
+   */
   document: BTPDocType | string;
   type: BTPArtifactType;
   from: string;

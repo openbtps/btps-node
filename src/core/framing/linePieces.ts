@@ -5,6 +5,7 @@
  * https://www.apache.org/licenses/LICENSE-2.0
  */
 
+import { randomUUID } from 'crypto';
 import { BTPErrorException } from '@core/error/index.js';
 import { BTP_ERROR_VALIDATION } from '@core/error/constant.js';
 
@@ -98,4 +99,42 @@ export function* linePieces(
     gathered += piece;
   }
   yield `${gathered}\n`;
+}
+
+/** A piece of base64 text: what an encrypted document is made of. */
+const BASE64_PIECE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/**
+ * An encrypted artifact's line with its `document` written from `document`, its text in pieces (as
+ * encryptBtpPayloadStream gives it, or as read back from where it was kept): the same line as linePieces of the
+ * artifact with that text as its document, never holding the text whole. Each piece must be base64, with padding only
+ * at its very end; anything else throws a `BTPErrorException` before it is written.
+ */
+export async function* linePiecesWithDocument(
+  artifact: Record<string, unknown>,
+  document: AsyncIterable<string> | Iterable<string>,
+  size: number = BTP_LINE_PIECE_LENGTH,
+): AsyncGenerator<string> {
+  const word = `document-${randomUUID()}`;
+  const [before, after] = [...linePieces({ ...artifact, document: word }, Number.MAX_SAFE_INTEGER)]
+    .join('')
+    .split(`"${word}"`);
+  if (before === undefined || after === undefined) {
+    throw new BTPErrorException(BTP_ERROR_VALIDATION, {
+      cause: 'the document has no place in its line',
+    });
+  }
+  yield `${before}"`;
+  let padded = false;
+  for await (const piece of document) {
+    if (piece.length === 0) continue;
+    if (padded || !BASE64_PIECE.test(piece)) {
+      throw new BTPErrorException(BTP_ERROR_VALIDATION, {
+        cause: 'an encrypted document is base64 text',
+      });
+    }
+    if (piece.endsWith('=')) padded = true;
+    for (let at = 0; at < piece.length; at += size) yield piece.slice(at, at + size);
+  }
+  yield `"${after}`;
 }

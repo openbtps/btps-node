@@ -12,6 +12,7 @@ import type {
   BTPTransporterOptions,
   BTPConnection,
   BTPClientResponse,
+  BTPDocumentPieces,
   UpdateBTPClientOptions,
   TypedEventEmitter,
   BtpsTransporterEvents,
@@ -313,6 +314,7 @@ export class BtpsTransporter {
     to: string,
     artifact: BTPTransporterArtifact,
     clientOptions?: BTPClientOptions,
+    document?: BTPDocumentPieces,
   ): Promise<BTPClientResponse> {
     const validationResult = validate(BtpTransporterArtifactSchema, artifact);
     if (!validationResult.success) {
@@ -338,7 +340,7 @@ export class BtpsTransporter {
     this.touch(connection);
     try {
       // The client's own reply wait applies unless these options set one.
-      return await connection.client.send(artifact, clientOptions?.replyTimeoutMs);
+      return await connection.client.send(artifact, clientOptions?.replyTimeoutMs, document);
     } finally {
       connection.inFlight--;
       // Its TTL is idle time: counted from the last answer, not from creation

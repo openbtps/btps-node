@@ -272,6 +272,10 @@ export default function createMiddleware(dependencies) {
 
 Answering a duplicate with success, rather than an error, tells a sender that retried that its first attempt arrived. A platform may refuse duplicates instead with `res.sendError(...)`.
 
+:::note Large documents on disk
+Since 1.2, a server that sets `documentsOnDisk` writes an encrypted document over 1 MiB (by default) to a file as it arrives, and `artifact.document` is then a `BTPDocumentOnDisk`, read a piece at a time with `for await (const piece of artifact.document.pieces())`, not a string. `isDocumentOnDisk` from `@btps/sdk/server` tells the two apart. Any middleware that reads an encrypted `document` as a string must handle both before the option is turned on: [Reading a large document](../../server/middlewares.md#reading-a-large-document).
+:::
+
 ## Testing Your Middleware
 
 Start your server and check the console output:

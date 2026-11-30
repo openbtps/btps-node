@@ -7,7 +7,7 @@
 
 import { BTPErrorException } from '@core/error/index.js';
 import { BTP_ERROR_UNKNOWN } from '@core/error/constant.js';
-import type { BTPLineFramer, BTPLineFramerOptions } from './types.js';
+import type { BTPLineFramer, BTPLineFramerOptions, BTPLineSieve } from './types.js';
 
 const NEWLINE = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
@@ -20,6 +20,10 @@ const refuse = (detail: string): BTPErrorException =>
     message: `Line framer options are not usable: ${detail}`,
   });
 
+/** A line's bytes as UTF-8 text, a carriage return before the newline taken off, as BTPS sends them. */
+export const utf8Line = (line: Uint8Array): string =>
+  UTF8.decode(line[line.length - 1] === CARRIAGE_RETURN ? line.subarray(0, -1) : line);
+
 /**
  * Since 1.2, internal to the SDK: cuts bytes into lines, in time and memory that grow with the
  * line, not its square. What the server and the client read each connection with, in place of
@@ -30,28 +34,33 @@ const refuse = (detail: string): BTPErrorException =>
  * `maxLineBytes` is never joined: from then on nothing more is kept or returned until `reset()`, so
  * a peer cannot make it hold more than the limit. No I/O and no stream: it works wherever bytes are
  * (`lineFramerStream` puts one on a Node stream).
+ *
+ * With a `sieve`, each line's bytes pass through a sieve of its own before they are held, and the
+ * framer holds what the sieve gives back: a part of the line can be put elsewhere as it comes
+ * (`BtpsDocumentSieve` writes a large document to a file), and `maxLineBytes` still counts every byte.
  */
-export class BtpsLineFramer<T> implements BTPLineFramer<T> {
-  readonly #decode: (line: Uint8Array) => T;
+export class BtpsLineFramer<T, S = undefined> implements BTPLineFramer<T> {
+  readonly #decode: (line: Uint8Array, sieved: S) => T;
   readonly #maxLineBytes: number;
   readonly #delimiter: number;
+  readonly #sieve: (() => BTPLineSieve<S>) | undefined;
   #pieces: Uint8Array[] = [];
+  /** Bytes held, the pieces' sum. */
+  #held = 0;
+  /** Bytes of the line so far, held or sieved away. */
   #size = 0;
   #overflowed = false;
+  #lineSieve: BTPLineSieve<S> | undefined;
 
   /** A framer whose lines are UTF-8 text, a carriage return before the newline taken off, as BTPS sends them. */
   static utf8(
-    options: Omit<BTPLineFramerOptions<string>, 'decode' | 'delimiter'> = {},
+    options: Omit<BTPLineFramerOptions<string>, 'decode' | 'delimiter' | 'sieve'> = {},
   ): BtpsLineFramer<string> {
-    return new BtpsLineFramer<string>({
-      ...options,
-      decode: (line) =>
-        UTF8.decode(line[line.length - 1] === CARRIAGE_RETURN ? line.subarray(0, -1) : line),
-    });
+    return new BtpsLineFramer<string>({ ...options, decode: utf8Line });
   }
 
-  constructor(options: BTPLineFramerOptions<T>) {
-    const { decode, maxLineBytes = Number.POSITIVE_INFINITY, delimiter = NEWLINE } = options;
+  constructor(options: BTPLineFramerOptions<T, S>) {
+    const { decode, maxLineBytes = Number.POSITIVE_INFINITY, delimiter = NEWLINE, sieve } = options;
     if (typeof decode !== 'function') throw refuse('decode must be a function');
     if (
       maxLineBytes !== Number.POSITIVE_INFINITY &&
@@ -61,9 +70,12 @@ export class BtpsLineFramer<T> implements BTPLineFramer<T> {
     }
     if (!Number.isInteger(delimiter) || delimiter < 0 || delimiter > 0xff)
       throw refuse('delimiter must be one byte');
+    if (sieve !== undefined && typeof sieve !== 'function')
+      throw refuse('sieve must be a function');
     this.#decode = decode;
     this.#maxLineBytes = maxLineBytes;
     this.#delimiter = delimiter;
+    this.#sieve = sieve;
   }
 
   get bufferedBytes(): number {
@@ -76,6 +88,10 @@ export class BtpsLineFramer<T> implements BTPLineFramer<T> {
 
   get delimiter(): number {
     return this.#delimiter;
+  }
+
+  get drain(): Promise<void> | undefined {
+    return this.#lineSieve?.drain;
   }
 
   push(chunk: Uint8Array): readonly T[] {
@@ -105,7 +121,10 @@ export class BtpsLineFramer<T> implements BTPLineFramer<T> {
   }
 
   reset(): void {
+    this.#lineSieve?.abort();
+    this.#lineSieve = undefined;
     this.#pieces = [];
+    this.#held = 0;
     this.#size = 0;
     this.#overflowed = false;
   }
@@ -116,15 +135,23 @@ export class BtpsLineFramer<T> implements BTPLineFramer<T> {
    */
   #hold(piece: Uint8Array): boolean {
     if (this.#size + piece.length > this.#maxLineBytes) {
+      this.#lineSieve?.abort();
+      this.#lineSieve = undefined;
       this.#pieces = [];
+      this.#held = 0;
       this.#size = 0;
       this.#overflowed = true;
       return false;
     }
-    if (piece.length > 0) {
-      this.#pieces.push(new Uint8Array(piece));
-      this.#size += piece.length;
+    if (piece.length === 0) return true;
+    this.#size += piece.length;
+    if (this.#sieve) {
+      this.#lineSieve ??= this.#sieve();
+      piece = this.#lineSieve.take(piece);
+      if (piece.length === 0) return true;
     }
+    this.#pieces.push(new Uint8Array(piece));
+    this.#held += piece.length;
     return true;
   }
 
@@ -133,10 +160,14 @@ export class BtpsLineFramer<T> implements BTPLineFramer<T> {
     const line =
       this.#pieces.length === 1
         ? (this.#pieces[0] as Uint8Array)
-        : joined(this.#pieces, this.#size);
+        : joined(this.#pieces, this.#held);
+    // A line of nothing (an empty line, or every byte sieved away) still has a sieve to end.
+    const sieve = this.#lineSieve ?? this.#sieve?.();
+    this.#lineSieve = undefined;
     this.#pieces = [];
+    this.#held = 0;
     this.#size = 0;
-    return this.#decode(line);
+    return this.#decode(line, (sieve ? sieve.end() : undefined) as S);
   }
 }
 

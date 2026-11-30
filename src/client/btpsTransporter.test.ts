@@ -418,7 +418,7 @@ describe('BtpsTransporter', () => {
         expect(result.error).toBeUndefined();
         expect(result.response).toBeDefined();
         // The client applies its own reply wait (20000 ms by default)
-        expect(mockClient.send).toHaveBeenCalledWith(mockArtifact, undefined);
+        expect(mockClient.send).toHaveBeenCalledWith(mockArtifact, undefined, undefined);
       });
 
       it('answers with an error, rather than throwing, when no connection can be opened', async () => {
@@ -462,7 +462,7 @@ describe('BtpsTransporter', () => {
 
         await transporter.transport('alice$example.com', mockArtifact, clientOptions);
 
-        expect(mockClient.send).toHaveBeenCalledWith(mockArtifact, 15000);
+        expect(mockClient.send).toHaveBeenCalledWith(mockArtifact, 15000, undefined);
       });
 
       it('should handle validation errors', async () => {
