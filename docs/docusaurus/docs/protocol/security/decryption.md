@@ -587,7 +587,7 @@ export async function sealLargeArtifact(
 }
 ```
 
-The artifact to send is `artifact` with `document`, the stored pieces joined, and `signature`.
+The artifact to send is `artifact` with `document`, the stored pieces joined, and `signature`. `BtpsClient` writes it to the connection a piece at a time, so sending it does not hold the artifact a second time ([The sender's memory](../specifications/limits.md#large-documents)).
 
 Each function's entry is in the [SDK reference](../../sdk/apiReference.md#decryptbtppayloadstream).
 

@@ -241,6 +241,15 @@ export type TypedEventEmitter<T = BtpsClientEvents> = {
   off<K extends keyof T>(event: K, listener: T[K]): void;
 };
 
+/**
+ * Since 1.2: an encrypted artifact's document given as its text in pieces (as encryptBtpPayloadStream gives it, or as
+ * read back from where it was written), so a large one is sent without being held whole. `pieces` is asked once for
+ * each time the artifact is written; each piece is base64.
+ */
+export interface BTPDocumentPieces {
+  pieces: () => AsyncIterable<string> | Iterable<string>;
+}
+
 export interface BTPClientResponse {
   response?: BTPServerResponse;
   error?: BTPErrorException;

@@ -34,4 +34,11 @@ export {
 export { wrapForAgent } from './libs/wrapForAgent.js';
 // Who signed a transporter artifact, checked as this server checks it on arrival.
 export { verifyTransporterSignature } from '@core/delegation/verifyTransporterSignature.js';
+// Since 1.2: whether an artifact's document was written to disk as it arrived (`documentsOnDisk`).
+export { isDocumentOnDisk } from '@core/utils/index.js';
+export {
+  DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES,
+  MIN_DOCUMENTS_ON_DISK_ABOVE_BYTES,
+  type BTPDocumentsOnDiskOptions,
+} from './libs/documentsOnDisk.js';
 export * from './types.js';

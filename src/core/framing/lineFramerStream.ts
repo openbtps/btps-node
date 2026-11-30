@@ -108,6 +108,8 @@ export function lineFramerStream<T>(
       const piece = end === -1 ? rest : rest.subarray(0, end + 1);
       for (const line of framer.push(piece)) stream.push(line);
       tell();
+      // Part of the line still being put elsewhere: nothing more is taken until it is.
+      if (framer.drain) await framer.drain;
       if (end === -1) {
         sent += piece.length;
         if (framer.overflowed) stopClock();
@@ -126,7 +128,9 @@ export function lineFramerStream<T>(
       if (!admit) {
         for (const line of framer.push(chunk)) this.push(line);
         tell();
-        callback();
+        const { drain } = framer;
+        if (drain) drain.then(() => callback(), callback);
+        else callback();
         return;
       }
       take(this, chunk, admit).then(() => callback(), callback);

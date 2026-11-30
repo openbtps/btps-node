@@ -185,6 +185,65 @@ export default function createMiddleware() {
 
 Each check's lookup is described in the [API Reference](../sdk/apiReference.md#eventchaincheck); the lookup types in [Types & Interfaces](../sdk/typesAndInterfaces.md#middleware-lookup-types-btpssdkservercore).
 
+## Reading a large document
+
+Since 1.2. A server that sets `documentsOnDisk` ([BtpsServerOptions](../sdk/typesAndInterfaces.md#btpsserveroptions)) writes an encrypted document over `aboveBytes` (1 MiB by default) to a file as it arrives, instead of holding it in memory. In that case `artifact.document` is not a string but a [BTPDocumentOnDisk](../sdk/typesAndInterfaces.md#btpdocumentondisk), read a piece at a time; `isDocumentOnDisk` (`@btps/sdk/server`) tells the two apart. An unencrypted document is an object and arrives as it always did, and so does an encrypted one within `aboveBytes`. The server removes the file once the artifact is answered, so read it before your handler returns.
+
+The option is opt-in because of this: a middleware or handler that reads an encrypted `document` as a string (hashes it, stores it, passes it to `decryptBtpPayload`) must handle both before the option is turned on. The type of `artifact.document` stays `BTPDocType | string`, so it compiles as it did; `isDocumentOnDisk` is the check.
+
+```ts check
+import { createHash } from 'crypto';
+import { isDocumentOnDisk, type BTPTransporterArtifact } from '@btps/sdk/server';
+
+// The SHA-256 of an encrypted document, however it arrived. A document on disk is
+// read a piece at a time (about 64 KiB each) and never held whole.
+export async function documentSha256(
+  artifact: BTPTransporterArtifact,
+): Promise<string | undefined> {
+  const { document } = artifact;
+  const hash = createHash('sha256');
+  if (isDocumentOnDisk(document)) {
+    for await (const piece of document.pieces()) hash.update(piece);
+  } else if (typeof document === 'string') {
+    hash.update(document);
+  } else {
+    return undefined; // an unencrypted document is an object, never on disk
+  }
+  return hash.digest('hex');
+}
+```
+
+In a middleware file, the same choice:
+
+```js
+// btps.middleware.mjs
+import { isDocumentOnDisk } from '@btps/sdk/server';
+
+export default function createMiddleware() {
+  return [
+    {
+      phase: 'before',
+      step: 'onArtifact',
+      handler: async (req) => {
+        const { artifact } = req.data;
+        if (isDocumentOnDisk(artifact.document)) {
+          // Read the file now: the server removes it once the artifact is answered
+          for await (const piece of artifact.document.pieces()) {
+            await store.append(artifact.id, piece);
+          }
+        } else {
+          await store.put(artifact.id, artifact.document); // a string or an object, as before
+        }
+      },
+    },
+  ];
+}
+```
+
+`pieces()` is what `verifySignatureStream` and `decryptBtpPayloadStream` take, so a platform decrypts a document on disk a piece at a time without reading it whole ([Opening a large artifact, start to finish](../protocol/security/decryption.md#opening-a-large-artifact-start-to-finish)). `stream()` gives the file's bytes as a Node `Readable`, `text()` reads the whole text into memory, and `discard()` removes the file early. The signature was already checked from the file, with the same answer as before.
+
+Two things in the request context change with the option. `req.rawPacket` holds the line with a short word in the document's place, so its length is not the line's size; `req.lineBytes`, since 1.2 and always set, is the line's true bytes on the wire, its newline not counted. A middleware that measures lines reads `lineBytes`. `maxArtifactSizeKb` still counts every byte of the line, document included.
+
 ## Queuing in Middleware
 
 Middleware can hand an artifact to your own queue for async processing. A `before onArtifact` middleware counts as taking the artifact, so the server answers success once it returns:
@@ -210,7 +269,7 @@ export default function createMiddleware() {
 
 Each handler receives:
 
-- `req`: Request context (`data.artifact`, `remoteAddress`, `getIdentity()`, `isValid`, `isTrusted`, `error`)
+- `req`: Request context (`data.artifact`, `remoteAddress`, `getIdentity()`, `isValid`, `isTrusted`, `error`, `rawPacket`, and since 1.2 `lineBytes`, the line's bytes on the wire; see [Reading a large document](#reading-a-large-document) for how `documentsOnDisk` changes `data.artifact.document` and `rawPacket`)
 - `res`: Response context (`sendError`, `sendRes`)
 - `next`: Optional to call: the server continues once the handler returns, unless it answered
 - `context`: (Optional) Additional context (dependencies, config, server instance)

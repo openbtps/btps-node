@@ -34,6 +34,7 @@ interface BtpsServerOptions {
   maxInFlightPerConnection?: number;
   maxArtifactsInFlight?: number; // since 1.2
   maxArtifactsWaiting?: number; // since 1.2
+  documentsOnDisk?: BTPDocumentsOnDiskOptions; // since 1.2
   keyChainCacheSeconds?: number; // since 1.2
   maxAttachments?: BTPAttachmentLimits; // since 1.2
 }
@@ -53,8 +54,9 @@ interface BtpsServerOptions {
 - `maxArtifactSizeKb`: Optional largest artifact the server can accept, in KB, where 1 KB is 1024 bytes (since 1.2, default: 65536, that is 64 MB; 5120 in 1.1). An artifact over it is refused before it is read in full, with the limit in the error message, and the connection is closed. Since 1.2 the minimum is 65536 (64 MB), what every server takes, so a sender within it is never refused for its size: a smaller value logs a warning and 65536 is used (the minimum was 1024 in 1.1), and a value that is not a size logs a warning and the default is used. There is no maximum.
 - `maxArtifactAgeSeconds`: Deprecated since 1.2: remove it, and 300 seconds applies. A sender's clock has to be within the same window at every server, so it may not work in a future release, where every server takes 300 seconds. Until then it works as in 1.1, and setting it logs a warning: `[BtpsServer] maxArtifactAgeSeconds is deprecated and may not work in a future release, where every server takes 300 seconds`. Optional time window, in seconds: how far a signed artifact's `issuedAt` may be from the server's clock, either way (default: 300, that is 5 minutes). An artifact outside it is refused after its signature is checked, with the window in the error message, and the connection stays open. The minimum is 60: a smaller value logs a warning and 60 is used, and a value that is not a time logs a warning and the default is used. There is no maximum. Within the window the same artifact can arrive more than once, so a platform treats `(from, id)` as unique.
 - `maxInFlightPerConnection`: Optional. How many requests one connection may have handled at once; at the limit the server stops reading it until one finishes. A request is handled until its answer is written (default: 32, minimum: 1)
-- `maxArtifactsInFlight`: Optional, since 1.2. How many artifacts the whole server may read and handle at once, over every connection. An artifact takes a place before its first byte is read, and gives it up once its answer is written; one that finds none waits (see `maxArtifactsWaiting`). A whole number above 0: any other value logs a warning and 1 is used. Default 2: two artifacts of the 64 MB every server takes need about 380 MB, so a server that sets nothing fits a 512 MB container. A place is held until its artifact is answered, whatever its size, so a busy server raises it for more small artifacts at once, or runs more instances. Set it from memory: a server holds about three times an artifact's size while it reads and checks it (see [Sizing a server for very large artifacts](../features/platformChecks.md#the-servers-own-limits)). It complements `maxInFlightPerConnection`, which bounds one connection and counts an artifact only once it is read whole
+- `maxArtifactsInFlight`: Optional, since 1.2. How many artifacts the whole server may read and handle at once, over every connection. An artifact takes a place before its first byte is read, and gives it up once its answer is written; one that finds none waits (see `maxArtifactsWaiting`). A whole number above 0: any other value logs a warning and 1 is used. Default 2: two artifacts of the 64 MB every server takes need about 380 MB, so a server that sets nothing fits a 512 MB container. A place is held until its artifact is answered, whatever its size, so a busy server raises it for more small artifacts at once, or runs more instances. Set it from memory: a server without `documentsOnDisk` holds about three times an artifact's size while it reads and checks it (see [Sizing a server for very large artifacts](../features/platformChecks.md#the-servers-own-limits)). With `documentsOnDisk` set, a server holds a few MB for each artifact in flight, whatever its size, so it is sized by connections and CPU instead. It complements `maxInFlightPerConnection`, which bounds one connection and counts an artifact only once it is read whole
 - `maxArtifactsWaiting`: Optional, since 1.2. How many artifacts may wait for a place (`maxArtifactsInFlight`), served in order of arrival (default: 100, minimum: 0, where nothing waits). While one waits, the server reads nothing more from its connection, so TCP holds the sender and the artifact costs no memory, and `connectionTimeoutMs` does not close it. The next one past it is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503) and its connection ends gently, for its sender to send it again later. A value that is not a whole number logs a warning and the default is used, and one below 0 logs a warning and 0 is used
+- `documentsOnDisk`: Optional, since 1.2. An encrypted document (a transporter artifact's `document` that is a string) of more than `aboveBytes` (default 1 MiB, minimum 4096) is written to a file under `dir` (default the system's temporary directory) as it arrives, in place of being held in memory while the artifact is read, checked and handled ([BTPDocumentsOnDiskOptions](#btpdocumentsondiskoptions)). The artifact's `document` is then a [BTPDocumentOnDisk](#btpdocumentondisk), its text read a piece at a time; `isDocumentOnDisk` tells one from a string. The signature is checked from the file, with the same answer. The file is removed once the artifact is answered. Not set, nothing changes: the server holds each artifact whole, as before, and `document` is the string. An unencrypted document is an object and is never written so. Before setting it, change any middleware or handler that reads `artifact.document` as a string ([Reading a large document](../server/middlewares.md#reading-a-large-document))
 - `keyChainCacheSeconds`: Optional, since 1.2. How long, in seconds, others may keep the key chains of this server's own identities: the server gives it as `maxCacheSeconds` on every `1.2.0` identity-lookup answer that carries a chain. It is the longest a revocation of one of its keys takes to reach receivers (default: 300, minimum: 0, maximum: 3600). A value above 3600 logs a warning and 3600 is used; a value that is not a whole number of 0 or more logs a warning and the default is used. Neither stops the server. How long a key rotated away as planned still signs is not set here: its owner gives it in the rotation record (`oldKeyValidSeconds`). How long this server keeps others' chains is each chain's own `maxCacheSeconds`. See [Who decides](../features/keyRotation.md#who-decides)
 - `maxAttachments`: Optional, since 1.2. How many attachments a `1.2.0` document may carry here: one number for every type, or one for each type, the rest at 20 ([BTPAttachmentLimits](#btpattachmentlimits-and-btpattachingdocumenttype)). Default 20 of each, minimum 20, maximum 1000. Every receiver takes 20, so a sender that sends no more is never refused for its count. A value below 20 or not a whole number logs a warning and 20 is used, and one above 1000 logs a warning and 1000 is used. Past it, the artifact is answered `BTP_ERROR_VALIDATION` (400), for example `a letter may carry at most 20 attachments here; it carries 21`. Only an unencrypted document is counted here: an encrypted one is counted where it is opened, with `decryptVerify`'s `maxAttachments`. See [Attachments](../protocol/specifications/limits.md#attachments)
 
@@ -63,6 +65,56 @@ How fast an artifact with a place must arrive, and how many unreadable lines in 
 The provider's own limit on details requests is middleware, since 1.2: `detailsRequestLimit` (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)).
 
 Since 1.2, `server.on('detailsRequested', listener)` tells a listener each time a details request arrives and passes every check, the platform's middleware included, and `server.on('detailsShared', listener)` each time one of this provider's devices sends a details response that passes them: `{ from, to, names, at }`. A listener that throws is warned about and never stops the others; `server.off` removes one.
+
+### BTPDocumentsOnDiskOptions
+
+Since 1.2. What `BtpsServerOptions.documentsOnDisk` takes. Exported from `@btps/sdk/server`.
+
+```ts
+interface BTPDocumentsOnDiskOptions {
+  aboveBytes?: number;
+  dir?: string;
+}
+```
+
+**Properties:**
+
+- `aboveBytes`: Optional. A `document` string of more bytes than this goes to disk (default: 1 MiB, `DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES`; minimum: 4096, `MIN_DOCUMENTS_ON_DISK_ABOVE_BYTES`). A value below the minimum logs a warning and the minimum is used; one that is not a whole number logs a warning and the default is used
+- `dir`: Optional. The directory the files are written to (default: the system's temporary directory, `os.tmpdir()`). A value that is not a path logs a warning and the temporary directory is used
+
+Neither stops the server. Each file is created with mode `0600` and a random name, `btps-document-<uuid>`, and only if no file of that name exists.
+
+### BTPDocumentOnDisk
+
+Since 1.2. An encrypted document a server with `documentsOnDisk` wrote to a file as it arrived, in place of holding it in memory. It stands in `BTPTransporterArtifact.document` where the string was; `isDocumentOnDisk` (`@btps/sdk/server`) tells one from a string. Exported from `@btps/sdk/server`.
+
+```ts
+interface BTPDocumentOnDisk {
+  readonly onDisk: true;
+  readonly path: string;
+  readonly byteLength: number;
+  readonly length: number;
+  readonly base64: boolean;
+  pieces(): AsyncIterable<string>;
+  stream(): Readable;
+  text(): Promise<string>;
+  discard(): Promise<void>;
+}
+```
+
+**Properties:**
+
+- `onDisk`: Always `true`
+- `path`: The file holding the document's text. It holds the string's text as UTF-8, which for an encrypted document is its base64, a byte a character
+- `byteLength`: Bytes in the file
+- `length`: The text's length, as `string.length` has it
+- `base64`: Whether the text is base64 as an encrypted document is: its alphabet, in fours, padded at most twice
+- `pieces()`: The text a piece at a time, about 64 KiB each: what `verifySignatureStream` and `decryptBtpPayloadStream` take ([Large payloads, a piece at a time](../protocol/security/decryption.md#large-payloads-a-piece-at-a-time))
+- `stream()`: The file's bytes as a Node `Readable`
+- `text()`: The whole text, read into memory
+- `discard()`: Removes the file now, before the server would. Reading after this fails
+
+The server removes the file once the artifact is answered, so a middleware or handler reads it before then. Only a `document` that is a string, as an encrypted one is, is ever written to disk; an unencrypted document is an object and arrives as it always did. See [Reading a large document](../server/middlewares.md#reading-a-large-document).
 
 ---
 
@@ -145,6 +197,22 @@ interface BTPTransporterOptions extends Omit<BTPClientOptions, 'to'> {
 - `maxConnections`: Optional maximum active connections allowed (default: 10)
 - `connectionTTLSeconds`: Optional TTL per connection in seconds (default: 300)
 - All properties from `BTPClientOptions` except `to`
+
+### BTPDocumentPieces
+
+Since 1.2. An encrypted artifact's document given to `BtpsClient.send` or `BtpsTransporter.transport` as its text in pieces, so a large one is sent without being held whole ([send](./classApiReference.md#send)). Exported from `@btps/sdk/client`.
+
+```ts
+interface BTPDocumentPieces {
+  pieces: () => AsyncIterable<string> | Iterable<string>;
+}
+```
+
+**Properties:**
+
+- `pieces`: The document's text in pieces, as `encryptBtpPayloadStream` gives it or as read back from where it was written. It is asked once for each time the artifact is written. Each piece is base64, with padding only at its very end
+
+The artifact's own `document` is the empty string, `''`, and the text is written on the wire in its place. The bytes on the wire are identical to sending the whole artifact.
 
 ### BTPClientResponse
 
@@ -263,7 +331,7 @@ type BTPArtifact =
 
 **Variants:**
 
-- `BTPTransporterArtifact`: Transport artifacts for sending documents and trust requests
+- `BTPTransporterArtifact`: Transport artifacts for sending documents and trust requests. Its `document` is typed `BTPDocType | string`: an unencrypted document as an object, or an encrypted one as a string. Since 1.2, on a server with `documentsOnDisk` set, an encrypted document past the size set arrives as a [BTPDocumentOnDisk](#btpdocumentondisk) in this place; `isDocumentOnDisk` tells it from the string. The type stays as it was, so middleware written before compiles as it did
 - `BTPAgentArtifact`: Agent artifacts for server commands
 - `BTPControlArtifact`: Control artifacts for connection management
 - `BTPIdentityLookupRequest`: Identity lookup requests
@@ -632,10 +700,14 @@ interface BTPContext {
   startTime: string;
   remoteAddress: string;
   rawPacket?: string;
+  lineBytes?: number; // since 1.2
   sendRes?: (res: BTPServerResponse) => void;
   sendError?: (err: BTPError) => void;
 }
 ```
+
+- `rawPacket`: The line as it arrived, one artifact to a line. Since 1.2, on a server with `documentsOnDisk` set, a line whose document went to disk has a short word in the document's place here, so its length is not the line's size
+- `lineBytes`: Since 1.2. The line's bytes on the wire, its newline not counted. The same as `rawPacket`'s bytes unless the server wrote the line's document to disk: then this counts the document as it arrived. Always set. A middleware that measures lines reads this, not `rawPacket.length`
 
 ### BTPRequestCtx
 

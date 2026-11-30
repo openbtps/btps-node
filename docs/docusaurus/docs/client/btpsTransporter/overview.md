@@ -250,6 +250,7 @@ const result = await transporter.transport('recipient$client.com', artifact);
 - **Batch Processing**: `transportBatch` efficiently processes multiple artifacts over the same connection
 - **Queue Size Control**: Configurable `maxQueue` per connection to handle batch sizes
 - **Queue Overflow**: A send beyond `maxQueue` is answered at once with a "request queue full" error
+- **Large Artifacts**: Since 1.2, each artifact is written a piece at a time by the underlying BtpsClient, and a connection's artifacts one after another, so a large artifact is not held a second time to be sent ([The sender's memory](../../protocol/specifications/limits.md#large-documents))
 
 ### **Connection Security**
 

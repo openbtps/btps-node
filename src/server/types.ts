@@ -24,6 +24,7 @@ import { AbstractIdentityStore } from '@core/storage/AbstractIdentityStore.js';
 import type { Signer } from '@core/crypto/signer-interface.js';
 import type { BtpsKeyResolver } from '@core/crypto/keyResolver.js';
 import type { BTPAttachmentLimits } from '@core/server/schemas/attachmentLimits.js';
+import type { BTPDocumentsOnDiskOptions } from './libs/documentsOnDisk.js';
 import type { z } from 'zod';
 import type {
   BtpAgreementDocSchema,
@@ -100,6 +101,18 @@ export interface BtpsServerOptions {
    */
   maxArtifactsWaiting?: number;
   /**
+   * Since 1.2: an encrypted document (a transporter artifact's `document` that is a string) of more
+   * than `aboveBytes` (default 1 MiB, minimum 4096) is written to a file under `dir` (default the
+   * temporary directory) as it arrives, in place of being held in memory while the artifact is
+   * read, checked and handled. The artifact's `document` is then a `BTPDocumentOnDisk`, its text read
+   * a piece at a time (`isDocumentOnDisk` tells one from a string); the signature is checked from the
+   * file; the file is removed once the artifact is answered. Not set, nothing changes: the server
+   * holds each artifact whole, as before, and `document` is the string. With it set, a server holds
+   * a few MB for each artifact in flight, whatever its size, so `maxArtifactsInFlight` can be sized
+   * by connections rather than memory. An unencrypted document is an object and is never written so.
+   */
+  documentsOnDisk?: BTPDocumentsOnDiskOptions;
+  /**
    * Since 1.2: how many attachments a document this server reads may carry: one number for every
    * type, or one per type (`{ letter: 100, agreement: 100 }`), the rest at 20. Default 20 of each,
    * minimum 20 (every receiver takes that many, so a sender within it is never refused), at most
@@ -168,6 +181,12 @@ export interface BTPContext {
   startTime: string;
   remoteAddress: string;
   rawPacket?: string;
+  /**
+   * Since 1.2: the line's bytes on the wire, its newline not counted. The same as `rawPacket`'s
+   * bytes, unless the server wrote the line's document to disk (`documentsOnDisk`): then `rawPacket`
+   * holds a word in the document's place, and this counts the document as it arrived.
+   */
+  lineBytes?: number;
   sendRes?: (res: BTPServerResponse) => void;
   sendError?: (err: BTPError, action?: BtpsErrorAction) => void;
 }

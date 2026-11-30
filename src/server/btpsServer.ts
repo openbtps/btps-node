@@ -48,7 +48,22 @@ import {
   BTP_ERROR_ARTIFACT_TOO_LARGE,
   BTP_ERROR_TEMPORARILY_UNAVAILABLE,
 } from '@core/error/constant.js';
-import { BtpsLineFramer, lineFramerStream } from '@core/framing/index.js';
+import {
+  BtpsDocumentSieve,
+  BtpsLineFramer,
+  lineFramerStream,
+  utf8Line,
+  type BTPSievedDocument,
+  type BTPSievedLine,
+} from '@core/framing/index.js';
+import {
+  documentOnDisk,
+  escapedDocumentText,
+  fileDocumentSink,
+  resolveDocumentsOnDisk,
+  type BTPDocumentFileSink,
+  type BTPDocumentsOnDisk,
+} from './libs/documentsOnDisk.js';
 import {
   assertStrictJson,
   getFingerprintFromPem,
@@ -190,6 +205,9 @@ const TOLD_AS_ITSELF: ReadonlySet<string> = new Set(
   ].map(String),
 );
 
+/** One line as read from a connection: its text, its bytes on the wire, and its document when that went to disk. */
+type ReadLine = { text: string; bytes: number; document?: BTPSievedDocument };
+
 /**
  * BTPS Secure Server over TLS (btps://)
  * Handles encrypted JSON message delivery between trusted parties.
@@ -208,6 +226,8 @@ export class BtpsServer {
   private readonly arrivals: BtpsArrivalGate;
   /** Since 1.2: how many attachments a document this server reads may carry, by type. */
   private readonly attachmentLimits: BTPResolvedAttachmentLimits;
+  /** Since 1.2: encrypted documents written to disk as they arrive (`documentsOnDisk`); undefined holds them in memory. */
+  private readonly documentsOnDisk: BTPDocumentsOnDisk | undefined;
   private readonly maxArtifactAgeSeconds: number;
   private readonly keyResolver?: BtpsKeyResolver;
   /** Since 1.2: how a sender's, a delegator's and an attestor's key is checked against its key chain. */
@@ -246,6 +266,7 @@ export class BtpsServer {
     );
     this.arrivals = resolveArrivalGate(options.maxArtifactsInFlight, options.maxArtifactsWaiting);
     this.attachmentLimits = resolveAttachmentLimits(options.maxAttachments, 'receive');
+    this.documentsOnDisk = resolveDocumentsOnDisk(options.documentsOnDisk);
     this.maxArtifactAgeSeconds = resolveMaxArtifactAgeSeconds(options.maxArtifactAgeSeconds);
     // Since 1.2: every arrival's keys are checked against their identity's key
     // chain, asked of its host as this server's identity, unless the resolver
@@ -386,8 +407,28 @@ export class BtpsServer {
     // Each line is one artifact, cut from the connection's bytes in time that grows with the line
     // (BtpsLineFramer). One over the limit is never held: no more lines are read, it is answered,
     // and the connection ends gently while the rest the peer sends is dropped, so the answer
-    // reaches a peer that is still sending.
-    const framer = BtpsLineFramer.utf8({ maxLineBytes: Math.floor(this.maxArtifactSizeKb * 1024) });
+    // reaches a peer that is still sending. With documentsOnDisk, a line's encrypted document is
+    // written to a file as it comes (BtpsDocumentSieve) and a word stands in the line for it.
+    const onDisk = this.documentsOnDisk;
+    const framer = new BtpsLineFramer<ReadLine, BTPSievedLine>({
+      maxLineBytes: Math.floor(this.maxArtifactSizeKb * 1024),
+      decode: (line, sieved) => {
+        const document = sieved?.document;
+        const held = line[line.length - 1] === 0x0d ? line.length - 1 : line.length;
+        return {
+          text: utf8Line(line),
+          bytes: document ? held - document.marker.length + document.byteLength : held,
+          document,
+        };
+      },
+      sieve: onDisk
+        ? () =>
+            new BtpsDocumentSieve({
+              aboveBytes: onDisk.aboveBytes,
+              open: () => fileDocumentSink(onDisk.dir),
+            })
+        : undefined,
+    });
     // Each line takes a place on the server (maxArtifactsInFlight) before its first byte is read.
     // Places held by this connection's lines, in the order the lines come out: each line gives up
     // its own once answered. While one waits, nothing more is read: TCP holds the sender.
@@ -514,13 +555,19 @@ export class BtpsServer {
     // Lines in a row this server could not read: at the limit, the last is answered and the connection ends.
     let invalidInARow = 0;
 
-    stream.on('data', async (line: string) => {
+    stream.on('data', async (read: ReadLine) => {
       const leave = places.shift();
-      if (!line.trim()) return leave?.();
+      const line = read.text;
+      const onDiskDocument = read.document;
+      if (!line.trim()) {
+        onDiskDocument?.sink.abort();
+        return leave?.();
+      }
 
       const lineIdentity = createIdentityRef();
       const { reqCtx: parseReq, resCtx: parseRes } = createContexts(lineIdentity);
       parseReq.rawPacket = line;
+      parseReq.lineBytes = read.bytes;
 
       inFlight++;
       // At the limit, read no more lines until one finishes: TCP then slows the sender.
@@ -537,7 +584,13 @@ export class BtpsServer {
           return; // Response already sent, stop processing
         }
 
-        const { data, error } = this._parseAndValidateArtifact(line);
+        // A document on disk is whole there before the line is read: a file that could not be
+        // written is this server's failure, answered as one below, never as the sender's.
+        if (onDiskDocument) await onDiskDocument.written;
+        const parsed = this._parseAndValidateArtifact(line);
+        const { data, error } = onDiskDocument
+          ? await this._withDocumentOnDisk(parsed, onDiskDocument)
+          : parsed;
 
         const parseError = error
           ? error === 'VALIDATION'
@@ -660,6 +713,8 @@ export class BtpsServer {
         // A line is in flight until its answer is written, signed or not, so the
         // in-flight limit also bounds answers still waiting to be signed.
         await this.answersOnSocket.get(socket);
+        // Its document's file goes with it: whoever needed it has read it by now.
+        onDiskDocument?.sink.abort();
         leave?.();
         inFlight--;
         if (stream.isPaused() && !stream.destroyed) stream.resume();
@@ -709,6 +764,8 @@ export class BtpsServer {
       // Lines read but never handled, and a wait, give their places to the next.
       stopWaiting?.();
       for (const leave of places.splice(0)) leave();
+      // A line cut off by the close is let go, and with it a document part-written to disk.
+      framer.reset();
       socket.off('error', handleError);
       if (typeof stream.off === 'function') stream.off('error', handleError);
     });
@@ -1533,7 +1590,6 @@ export class BtpsServer {
     }
   }
 
-
   /**
    * A trust records how the documents and events sent over it travel:
    * 'encrypted' refuses one sent in the clear, 'unencrypted' one the receiver
@@ -1709,6 +1765,27 @@ export class BtpsServer {
     }
     await this._forwardArtifact(data);
     return false;
+  }
+
+  /**
+   * Since 1.2: the parsed artifact with its document as it is on disk (`documentsOnDisk`): a word
+   * stands for the document in the line read, and a `BTPDocumentOnDisk` takes its place here. The
+   * word stands where the sieve put it, the top-level document, or the line was not what it read.
+   */
+  private async _withDocumentOnDisk(
+    parsed: { data?: PreProcessedArtifact; error?: 'JSON' | 'VALIDATION' },
+    onDisk: BTPSievedDocument,
+  ): Promise<{ data?: PreProcessedArtifact; error?: 'JSON' | 'VALIDATION' }> {
+    const artifact = parsed.data?.artifact as { document?: unknown } | undefined;
+    if (artifact === undefined) return parsed;
+    if (artifact.document !== onDisk.marker) return { error: 'JSON' };
+    const file = (onDisk.sink as BTPDocumentFileSink).path;
+    // A string with an escape in it is no encrypted document: read back whole, as the server held
+    // it before, so nothing about it changes.
+    artifact.document = onDisk.escaped
+      ? await escapedDocumentText(file)
+      : documentOnDisk(onDisk, file);
+    return parsed;
   }
 
   /**
@@ -2128,7 +2205,10 @@ export class BtpsServer {
     type: 'Agent' | 'Transporter',
     handler:
       | ((artifact: BTPAgentArtifact & { respondNow: boolean }, resCtx: ArtifactResCtx) => void)
-      | ((artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult) => void | Promise<void>),
+      | ((
+          artifact: BTPTransporterArtifact,
+          boundView?: BTPBoundViewResult,
+        ) => void | Promise<void>),
   ) {
     if (type === 'Agent') {
       this.emitter.on(

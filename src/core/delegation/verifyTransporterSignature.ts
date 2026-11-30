@@ -22,12 +22,18 @@ import {
 } from '@core/error/constant.js';
 import { createHash } from 'crypto';
 import type { BTPError } from '@core/error/types.js';
-import { getFingerprintFromPem, verifySignature } from '@core/crypto/index.js';
+import {
+  getFingerprintFromPem,
+  verifySignature,
+  verifySignatureStream,
+} from '@core/crypto/index.js';
+import type { BTPSignature } from '@core/crypto/types.js';
 import { canonicalizeValue } from '@core/crypto/jcs.js';
 import {
   getDnsIdentityParts,
   getHostAndSelector,
   isDelegationAllowed,
+  isDocumentOnDisk,
   resolvePublicKey,
 } from '@core/utils/index.js';
 import type { BTPAttestation, BTPDelegation, BTPTransporterArtifact } from '@core/server/types.js';
@@ -48,6 +54,21 @@ import type {
 } from '@core/trust/types.js';
 
 type Verified = { isValid: boolean; error?: BTPErrorException };
+
+/**
+ * Since 1.2: `signedMsg`'s signature, checked whole as it always was; or, when its document is on
+ * disk (`BtpsServerOptions.documentsOnDisk`), a piece at a time from there, with the same answer.
+ */
+const signatureChecked = (
+  signedMsg: Record<string, unknown>,
+  signature: BTPSignature,
+  publicKey: string,
+): Verified | Promise<Verified> => {
+  const { document } = signedMsg;
+  return isDocumentOnDisk(document)
+    ? verifySignatureStream(signedMsg, document.pieces(), signature, publicKey)
+    : verifySignature(signedMsg, signature, publicKey);
+};
 
 /** A signature key: from the resolver when one is given, else from DNS, as without one. */
 export const signatureKey = (identity: string, selector: string, keyResolver?: BtpsKeyResolver) =>
@@ -341,7 +362,11 @@ export const verifyDelegation = async (
   const signedMsg = { ...artifactWithDelegation, delegation: restDelegation };
 
   /* Verify the delegation signature against the delegated artifact which includes the original artifact and signed artifact*/
-  const { isValid: isValidDelegation } = verifySignature(signedMsg, signature, delegatorPubKey);
+  const { isValid: isValidDelegation } = await signatureChecked(
+    signedMsg,
+    signature,
+    delegatorPubKey,
+  );
   if (!isValidDelegation) {
     return {
       isValid: isValidDelegation,
@@ -356,7 +381,11 @@ export const verifyDelegation = async (
 
   /* Finally verify the original artifact signature using the delegation agent public key */
   const { signature: origSignature, ...origSignedMsg } = restArtifact;
-  const { isValid, error } = verifySignature(origSignedMsg, origSignature, delegation.agentPubKey);
+  const { isValid, error } = await signatureChecked(
+    origSignedMsg,
+    origSignature,
+    delegation.agentPubKey,
+  );
   return {
     isValid,
     error: error
@@ -407,6 +436,6 @@ export const verifyTransporterSignature = async (
     return { isValid: false, error: new BTPErrorException(BTP_ERROR_RESOLVE_PUBKEY) };
   }
 
-  const verified = verifySignature(signedMsg, signature, publicKey);
+  const verified = await signatureChecked(signedMsg, signature, publicKey);
   return verified.isValid ? { ...verified, signerKey: publicKey } : verified;
 };

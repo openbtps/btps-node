@@ -1401,6 +1401,38 @@ On success `signerKey` is the key that signed the artifact itself, the one to pa
 
 ---
 
+### isDocumentOnDisk
+
+```ts
+isDocumentOnDisk(value: unknown): value is BTPDocumentOnDisk
+```
+
+**Description:**
+Since 1.2. Whether an artifact's `document` is one the server wrote to a file as it arrived (`BtpsServerOptions.documentsOnDisk`), to be read a piece at a time, rather than the string itself. On a server with the option set, an encrypted document of more than `aboveBytes` arrives as a [BTPDocumentOnDisk](./typesAndInterfaces.md#btpdocumentondisk) in `artifact.document`; the field's type stays `BTPDocType | string`, so this is how a middleware or handler tells the two apart. It is `false` for a string and for an unencrypted document, which is an object. See [Reading a large document](../server/middlewares.md#reading-a-large-document).
+
+**Example:**
+
+```ts check
+import { isDocumentOnDisk, type BTPTransporterArtifact } from '@btps/sdk/server';
+
+// The encrypted document's base64, a piece at a time, whichever way it arrived.
+export async function* documentText(artifact: BTPTransporterArtifact): AsyncIterable<string> {
+  const { document } = artifact;
+  if (isDocumentOnDisk(document)) yield* document.pieces(); // on disk: about 64 KiB a piece
+  else if (typeof document === 'string') yield document; // in memory, as before
+}
+```
+
+The option's defaults are exported beside it:
+
+| Export                                   | Value             | What it is                                                                                   |
+| ---------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------- |
+| `DEFAULT_DOCUMENTS_ON_DISK_ABOVE_BYTES`  | `1048576` (1 MiB) | Since 1.2: `documentsOnDisk.aboveBytes` when the option is set without one                   |
+| `MIN_DOCUMENTS_ON_DISK_ABOVE_BYTES`      | `4096`            | Since 1.2: the least `documentsOnDisk.aboveBytes` may be; a lower value is raised to it, with a warning |
+| `BTPDocumentsOnDiskOptions`              | type              | Since 1.2: what `documentsOnDisk` takes ([BTPDocumentsOnDiskOptions](./typesAndInterfaces.md#btpdocumentsondiskoptions)) |
+
+---
+
 ### lifecycleEventChainReference / lifecycleEventSenderProblem
 
 ```ts
@@ -1525,6 +1557,8 @@ Every server setting and field limit: [Limits](../protocol/specifications/limits
 | `BTP_TRANSPORTER_DEFAULT_CONNECTION_TTL_SECONDS`  | `300`                                            | `connectionTTLSeconds` of a `BtpsTransporter` when not set                                                                                                                       |
 | `BTP_TRANSPORTER_ERROR_CONNECTION_ALREADY_EXISTS` | `{ code, message: 'Connection already exists' }` | Thrown by `registerConnection` for a recipient that already has a connection, unless `override` is `true`                                                                        |
 | `BTP_TRANSPORTER_ERROR_MAX_CONNECTIONS_REACHED`   | `{ code, message: 'Max connections reached' }`   | A new connection when every connection in a full pool has a send waiting                                                                                                         |
+
+Since 1.2, the subpath also exports the type `BTPDocumentPieces`, `{ pieces: () => AsyncIterable<string> | Iterable<string> }`: an encrypted artifact's document as its text in pieces, given to `send` or `transport` so the sender never holds the ciphertext as one string ([BTPDocumentPieces](./typesAndInterfaces.md#btpdocumentpieces), [send](./classApiReference.md#send)).
 
 ---
 

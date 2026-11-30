@@ -257,14 +257,19 @@ client.on('error', ({ error, willRetry, retriesLeft }) =>
 ### send
 
 ```ts
-await client.send(artifact, timeoutMs?);
+await client.send(artifact, timeoutMs?, documentPieces?);
 ```
 
 Sends a pre-signed BTPS artifact to the server. **Note**: The artifact must be pre-signed using `signEncrypt` from the crypto module before sending.
 
 - **artifact**: [BTPArtifact](./typesAndInterfaces.md#btpartifact) – Pre-signed artifact to send
 - **timeoutMs**: `number` (optional) – How long to wait for the answer, in milliseconds: the client's `replyTimeoutMs` by default (20000), never below 10000
+- **documentPieces**: [BTPDocumentPieces](./typesAndInterfaces.md#btpdocumentpieces) (optional, since 1.2) – An encrypted artifact's document as its text in pieces, written on the wire in its place and never held whole. The artifact's own `document` is then the empty string, `''`
 - **Returns**: `Promise<BTPClientResponse>` ([BTPClientResponse](./typesAndInterfaces.md#btpclientresponse))
+
+The artifact goes out as one line, `JSON.stringify(artifact)` and a newline. Since 1.2, the client writes that line in pieces of about 1 MiB, waiting while the connection's buffer is full, so a large artifact is never held a second time as one string to be sent ([The sender's memory](../protocol/specifications/limits.md#large-documents)). Sends on one connection are written one after another, so two sent at once never interleave. The bytes on the wire are the same as one write. A send whose line cannot be written is answered with a `BTPErrorException` in `error`: `BTP_ERROR_CONNECTION_CLOSED` when the connection closed mid-line, `BTP_ERROR_VALIDATION` for an artifact that contains itself.
+
+With `documentPieces`, since 1.2, the sender never holds the ciphertext as one string either: the artifact's `document` is `''`, and its text is written in its place from `documentPieces.pieces()`, as `encryptBtpPayloadStream` gives it or as read back from where it was kept. Each piece must be base64, with padding only at its very end. A `documentPieces` given for an artifact that is not encrypted, or whose own `document` is not `''`, is answered `BTP_ERROR_VALIDATION`, as is a piece that is not base64. A line that fails once some of it is written ends its connection, so a receiver never reads it as a whole line, and every send written to that connection is answered. The bytes on the wire are identical to sending the whole artifact, so receivers of any version see nothing different.
 
 **Example:**
 
@@ -633,7 +638,7 @@ console.log('Connection deregistered');
 ### transport
 
 ```ts
-await transporter.transport(to, artifact, clientOptions?)
+await transporter.transport(to, artifact, clientOptions?, documentPieces?)
 ```
 
 Transports a single artifact to a recipient.
@@ -641,6 +646,7 @@ Transports a single artifact to a recipient.
 - **to**: `string` – Recipient identity
 - **artifact**: [BTPTransporterArtifact](./typesAndInterfaces.md#btptransporterartifact) – Artifact to transport
 - **clientOptions**: [BTPClientOptions](./typesAndInterfaces.md#btpclientoptions) (optional) – Options for a new connection to this recipient, replacing the transporter's own; for one that exists, use `updateConnection`. Their `replyTimeoutMs` also sets this send's reply wait
+- **documentPieces**: [BTPDocumentPieces](./typesAndInterfaces.md#btpdocumentpieces) (optional, since 1.2) – An encrypted artifact's document as its text in pieces, written on the wire in its place and never held whole; the artifact's own `document` is then `''`. The rules are `send`'s ([above](#send)): the artifact must be encrypted and its `document` empty, each piece base64, or the send is answered `BTP_ERROR_VALIDATION`
 - **Returns**: `Promise<BTPClientResponse>` ([BTPClientResponse](./typesAndInterfaces.md#btpclientresponse)). Every failure is answered, not thrown: an artifact that is not a valid transporter artifact, a connection that cannot be opened, and the receiver's refusal
 
 **Example:**

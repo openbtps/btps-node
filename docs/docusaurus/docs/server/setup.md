@@ -79,13 +79,23 @@ The `BtpsServer` class accepts the following options:
 | `maxInFlightPerConnection`   | `number`                | No       | Requests one connection may have handled at once (default: 32, minimum: 1)                                                                                            |
 | `maxArtifactsInFlight`       | `number`                | No       | Since 1.2: artifacts the whole server may read and handle at once, over every connection (default: 2, minimum: 1)                                                     |
 | `maxArtifactsWaiting`        | `number`                | No       | Since 1.2: artifacts that may wait for a place; the next is refused with 503 (default: 100, minimum: 0)                                                               |
+| `documentsOnDisk`            | `{ aboveBytes?, dir? }` | No       | Since 1.2, opt-in: an encrypted document over `aboveBytes` (default: 1 MiB, minimum: 4096) is written to a file under `dir` (default: the temporary directory) as it arrives, never held in memory. `artifact.document` is then a `BTPDocumentOnDisk`, read a piece at a time |
 | `keyResolver`                | `BtpsKeyResolver`       | No       | Since 1.2: finds every key the server checks, in place of its own lookup (DNS, then the identity's host), so you can cache them                                       |
 | `keyChainCacheSeconds`       | `number`                | No       | Since 1.2: how long others may keep your own identities' key chains, given on each lookup answer as `maxCacheSeconds` (default: 300, maximum: 3600)                   |
 | `maxAttachments`             | `BTPAttachmentLimits`   | No       | Since 1.2: attachments a `1.2.0` document may carry here, one number or one for each type (default: 20 of each, minimum: 20, maximum: 1000)                          |
 
 Every option, with its details: [BtpsServerOptions](../sdk/typesAndInterfaces.md#btpsserveroptions). What a sender relies on, the same at every server, is not an option: since 1.2 the protocol fixes how fast an artifact must arrive and how many unreadable lines end a connection ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)).
 
-Since 1.2, every server takes artifacts up to 64 MB, about 30 MB of files once encoded and encrypted, and reads 2 at once unless `maxArtifactsInFlight` says otherwise. Receiving larger documents, such as agreements carrying many PDFs: raise `maxArtifactSizeKb` deliberately, size the server for it ([Large documents](../protocol/specifications/limits.md#large-documents)), and set `maxArtifactsInFlight` so it reads no more at once than its memory holds ([Sizing a server for very large artifacts](../features/platformChecks.md#the-servers-own-limits)).
+Since 1.2, every server takes artifacts up to 64 MB, about 30 MB of files once encoded and encrypted, and reads 2 at once unless `maxArtifactsInFlight` says otherwise. Receiving larger documents, such as agreements carrying many PDFs: raise `maxArtifactSizeKb` deliberately, size the server for it ([Large documents](../protocol/specifications/limits.md#large-documents)), and set `maxArtifactsInFlight` so it reads no more at once than its memory holds ([Sizing a server for very large artifacts](../features/platformChecks.md#the-servers-own-limits)). Without `documentsOnDisk`, a server holds about three times an artifact while it reads and checks it.
+
+Since 1.2, `documentsOnDisk` lets a server take large artifacts without that cost: an encrypted document over `aboveBytes` (1 MiB by default) is written to a file under `dir` as it arrives, its signature is checked from the file, and the file is removed once the artifact is answered. The server then holds a few MB for each artifact in flight, whatever its size, so `maxArtifactsInFlight` is sized by connections and CPU. It is opt-in: with it, `artifact.document` is a `BTPDocumentOnDisk` read a piece at a time, not a string, so change any middleware or handler that reads an encrypted `document` as a string first ([Reading a large document](./middlewares.md#reading-a-large-document)).
+
+```js
+const server = new BtpsServer({
+  // ...
+  documentsOnDisk: { aboveBytes: 1 << 20, dir: '/var/btps/documents' }, // or {} for the defaults
+});
+```
 
 Receiving documents with more than 20 attachments: every receiver takes 20 of each type, and `maxAttachments` takes more, up to 1000. The server counts an unencrypted document's attachments on arrival; an encrypted one is counted where it is opened, so give `decryptVerify` the same number ([Attachments](../protocol/specifications/limits.md#attachments)).
 
