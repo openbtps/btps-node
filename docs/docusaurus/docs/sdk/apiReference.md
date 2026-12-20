@@ -1593,15 +1593,19 @@ const active = isTrustActive(trustRecord);
 ### validateTrustRequest
 
 ```ts
-validateTrustRequest(trust?: BTPTrustRecord): { isValid: boolean; error?: BTPErrorException }
+validateTrustRequest(
+  trust?: BTPTrustRecord,
+  request?: { change?: true; renews?: string },
+): { isValid: boolean; error?: BTPErrorException }
 ```
 
 **Description:**
-Validates whether a new trust request can be sent, considering current trust status, blocks, and retry timers.
+Validates whether a new trust request can be sent, considering current trust status, blocks, and retry timers. A bare request on an active trust is refused (`BTP_ERROR_TRUST_ALREADY_ACTIVE`). Since 1.2, a change (`change: true`) is taken on an active trust, one at a time. Since 1.2.0-rc.3.8, a renewal (`renews`) is taken only while the record is active and keeps that `requestId`, and is otherwise refused (`BTP_ERROR_TRUST_NOT_ALLOWED`); a blocked record and a future `retryAfterDate` refuse it too (see [Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)).
 
 **Arguments:**
 
-- `trust` (`BTPTrustRecord`, optional): The trust record to check.
+- `trust` (`BTPTrustRecord`, optional): The receiver's trust record to check.
+- `request` (`object`, optional): The request's envelope: `change` and, since 1.2.0-rc.3.8, `renews`.
 
 **Returns:**
 
@@ -1611,7 +1615,7 @@ Validates whether a new trust request can be sent, considering current trust sta
 
 ```js
 import { validateTrustRequest } from '@btps/sdk/trust';
-const { isValid, error } = validateTrustRequest(trustRecord);
+const { isValid, error } = validateTrustRequest(trustRecord, artifact);
 ```
 
 ---
@@ -2444,7 +2448,7 @@ const BTP_ERROR_TRUST_ALREADY_ACTIVE: BTPError;
 ```
 
 **Description:**
-Error constant for already active trust records. Since 1.2, an active trust still takes a change (`change: true`) while none is pending; on the wire, every trust request refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
+Error constant for already active trust records: a trust request on a trust its receiver holds as active. Since 1.2, an active trust still takes a change (`change: true`) while none is pending, and, since 1.2.0-rc.3.8, a renewal naming its `requestId` once (`renews`); on the wire, every trust request refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 

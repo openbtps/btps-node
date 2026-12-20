@@ -25,7 +25,7 @@ BTPS servers receive two main types of artifacts:
 - **Purpose**: Document delivery (invoices, messages, etc.)
 - **Examples**: Trust requests and responses, documents, lifecycle events and, since 1.2, details refresh artifacts
 - **Response**: The server answers the sender itself: success once every handler has returned, an error if one throws, so the sender knows to send again
-- **Signature**: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult) => void | Promise<void>`. Since 1.2, `boundView` says whether a readable document's BoundView may be shown
+- **Signature**: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult, arrival?: BTPArrivalFacts) => void | Promise<void>`. Since 1.2, `boundView` says whether a readable document's BoundView may be shown, and, since 1.2.0-rc.3.8, `arrival.renewsActiveTrust` that a trust request renews a trust you hold as active (see [A renewal](#a-renewal))
 
 ## Adding Event Handlers to Your Server
 
@@ -82,12 +82,13 @@ server.onIncomingArtifact('Agent', async (artifact, resCtx) => {
 });
 
 // Handle Transporter Artifacts: the sender is answered once this returns
-server.onIncomingArtifact('Transporter', async (artifact, boundView) => {
+server.onIncomingArtifact('Transporter', async (artifact, boundView, arrival) => {
   console.log('📨 Transporter message:', artifact.type);
 
   // Process different message types
   switch (artifact.type) {
     case 'TRUST_REQ':
+      // Since 1.2.0-rc.3.8: arrival?.renewsActiveTrust is a renewal, recorded as a new pending request
       await handleTrustRequest(artifact);
       break;
 
@@ -195,7 +196,8 @@ async function handleTrustRequest(artifact: any) {
   console.log(`🤝 Trust request from ${from} to ${to}`);
   console.log('Request details:', document);
 
-  // Store trust request in your database
+  // Store trust request in your database: pending, with requestId = document.id (an encrypted
+  // document is opened first). A renewal is stored the same way, over the trust it renews.
   // Send notification to btpsTransporter if its from the agent so it can deliver to the recipient
   // Send notification to receiver if its not from Agent
   // Process according to your business logic
@@ -216,6 +218,24 @@ async function handleDocument(artifact: any, boundView?: BTPBoundViewResult) {
   // Process according to your business logic
 }
 ```
+
+### A renewal
+
+Since 1.2.0-rc.3.8. A requester that ended a trust on its own side asks for it again by naming it: `renews` on its new `TRUST_REQ`, the request id of the ended trust (see [Renewing a trust](../../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The server takes it only when your record of the trust is active and keeps that `requestId`, and hands it to your handler with `arrival.renewsActiveTrust: true`. The server writes no record. Your handler MUST record it as a new pending request under the new request's id, and show it to your user to answer like any other request: nothing carries over from the ended trust.
+
+```ts
+server.onIncomingArtifact('Transporter', async (artifact, _boundView, arrival) => {
+  if (artifact.type !== 'TRUST_REQ') return;
+  // A new request, or a renewal (arrival?.renewsActiveTrust): pending, under the new request's id.
+  const { id: requestId } = await openTrustRequest(artifact);
+  await trustStore.update(computeTrustId(artifact.from, artifact.to), {
+    status: 'pending',
+    requestId,
+  });
+});
+```
+
+Once its record is pending under the new id, a repeat naming the old id no longer matches and is refused, so a renewal works once per trust. Write `requestId` on every trust you record, or none of them can be renewed.
 
 ## Common Agent Actions
 

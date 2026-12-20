@@ -83,6 +83,7 @@ An invoice sent from Alice's phone, through her provider, under a trust with per
 - **details**: Since 1.2, on the three details refresh types only (see [Details refresh](#details-refresh))
 - **syncOf**: Since 1.2, on a sync only: the send it copies (see [Sync](#sync))
 - **permissions**, **entityType**, **given**, **change**, **granted**, **documentType**: Since 1.2, trust permissions (see [Trust permissions](#trust-permissions))
+- **renews**: Since 1.2, on a `TRUST_REQ` only: the request id of the trust its sender ended and asks for again (see [Renewing a trust](#renewing-a-trust))
 - **cosignatures**: Since 1.2, on a `BTPS_EVENT` in a `1.2.0` artifact only: an agreement's signed statements, outside the encrypted document, which every server checks on receipt (see [Cosignatures](#cosignatures))
 
 ## Trust permissions
@@ -104,6 +105,7 @@ A name is one of the protocol's own, and nothing else. There are no provider-def
 | `entityType`   | `TRUST_REQ`, accepted `TRUST_RES`  | `person` or `organisation`: what owns the sender's address. Required with `permissions` and with `granted`                                               |
 | `given`        | `TRUST_REQ`                        | The `detail:` names the sender gives about itself, as permissions                                                                                        |
 | `change`       | `TRUST_REQ`                        | `true`: a change to an active trust, asking for the whole set of permissions now wanted                                                                  |
+| `renews`       | `TRUST_REQ`                        | The request id of the trust its sender ended and asks for again (see [Renewing a trust](#renewing-a-trust)). Never with `change`                         |
 | `granted`      | accepted `TRUST_RES`               | The names given. A rejected answer carries none, and may leave out `entityType`                                                                          |
 | `documentType` | `BTPS_DOC` under a trust with them | The type of the document it carries: `invoice`, `receipt`, `payslip`, `letter` or `agreement`                                                            |
 
@@ -132,7 +134,8 @@ From the envelope alone:
 - a name that is not the protocol's, or a name twice in one list, required or not;
 - a `1.2.0` `TRUST_REQ` without `permissions`: a request for everything is a `1.1.0` one;
 - `permissions` without a `send:` name;
-- `permissions` or `granted` without `entityType`.
+- `permissions` or `granted` without `entityType`;
+- `renews` with `change`, or longer than 100 characters.
 
 And where the document is readable (not encrypted):
 
@@ -146,16 +149,44 @@ A server checks nothing about which details a party asks for, gives or grants, o
 
 Every one of these refusals reaches the sender as itself, `BTP_ERROR_VALIDATION` with the broken rule; so do a grant's (`BTP_ERROR_PERMISSION_REQUIRED`, `BTP_ERROR_PERMISSION`), a send whose type is not granted (`BTP_ERROR_PERMISSION`) or is not its document's (`BTP_ERROR_DOCUMENT_TYPE_MISMATCH`) and a detail not held (`BTP_ERROR_DETAILS_NOT_HELD`). Only a trust's state stays hidden: those all read `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
-**Sending one.** A device sets these with `BtpsAgent`'s `trust.request` options `permissions`, `entityType`, `given` and `change`, and `trust.respond` options `granted` and `entityType`; the agent checks the artifact as its provider will before it goes. A platform sending server to server puts the same fields on the payload it gives `signEncrypt`, which signs them with the envelope, and stamps the artifact with `artifactVersion`.
+**Sending one.** A device sets these with `BtpsAgent`'s `trust.request` options `permissions`, `entityType`, `given`, `change` and `renews`, and `trust.respond` options `granted` and `entityType`; the agent checks the artifact as its provider will before it goes. A platform sending server to server puts the same fields on the payload it gives `signEncrypt`, which signs them with the envelope, and stamps the artifact with `artifactVersion`.
 
 **To a receiver whose server speaks 1.1.** A 1.1 server knows no permissions, so the SDK composes the request for the receiver's version, automatically and never silently:
 
 - Before it signs a trust request **with permissions**, the agent or `signEncrypt` asks the receiver's server its version, with one `PING` on a connection of its own. A request without permissions is never asked about, so it costs no round trip.
-- To a 1.1 server, it goes as 1.1 allows: without `permissions`, `given`, `entityType` and `change` on the envelope, and without `own` and `verification` in the document, stamped `1.1.0`. 1.1's own fields (`name`, `email`, `phone`, …) stay. The result says so in `shaped`, `{ sentAs: "1.1.0", leftOut: [...] }`, so the platform knows the trust will carry no permissions.
+- To a 1.1 server, it goes as 1.1 allows: without `permissions`, `given`, `entityType`, `change` and `renews` on the envelope, and without `own` and `verification` in the document, stamped `1.1.0`. 1.1's own fields (`name`, `email`, `phone`, …) stay. The result says so in `shaped`, `{ sentAs: "1.1.0", leftOut: [...] }`, so the platform knows the trust will carry no permissions.
 - With `versionFallback: false`, it is refused instead (`BTP_ERROR_VERSION_UNSUPPORTED`), with the receiver's version in the error's `meta.receiverVersion`.
 - When the receiver's server cannot be asked, that error is returned and nothing is sent: a version is never guessed.
 
 `shapeTrustRequestFor11` in `@btps/sdk/trust` does the shaping alone, for a platform that builds artifacts another way. A 1.1 provider asking a 1.2 one sends a 1.1 request, which the 1.2 receiver takes as it always has. A trust made under 1.1 keeps working, and either side may later send a `change` to add permissions once both run 1.2.
+
+### Renewing a trust
+
+Since 1.2.0-rc.3.8. A requester can end a trust on its own side: its provider then refuses its sends on it. The receiver's provider is not told, and still holds the trust as active, so it refuses a new trust request between the pair as already active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`, read on the wire as `BTP_ERROR_TRUST_NOT_ALLOWED`). That refusal stays: it is what stops a sender asking again and again. To ask for the trust again, the requester names the trust it ended, by the `id` of the trust request it came from, in `renews` on its new request:
+
+```json sketch
+{
+  "version": "1.2.0",
+  "type": "TRUST_REQ",
+  "from": "billing$vendor.example",
+  "to": "pay$client.example",
+  "permissions": [{ "name": "send:invoice", "required": true }],
+  "entityType": "organisation",
+  "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04",
+  "document": { "id": "7a1c9e30-5b2d-4f60-8e41-2c3d4e5f6a7b", "…": "…" }
+}
+```
+
+The rules:
+
+- `renews` is on a `TRUST_REQ` only, in a `1.2.0` artifact, never with `change`, and at most 100 characters (`BTPS_FIELD_LIMITS.trustRequest.renews`). A `1.2.0` request carries `permissions`, so a renewal does too.
+- A renewal is a whole new request. It asks for the permissions it wants, and its receiver answers it afresh. Nothing carries over from the ended trust: no permissions, no grants, no expiry.
+- A server MUST refuse a `TRUST_REQ` without `renews` (and without `change`) while its record of the trust is active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`).
+- A server MUST take a `TRUST_REQ` with `renews` only when its record of the trust is active **and** keeps that same `requestId`. Every other rule still applies: a blocked record, a `retryAfterDate` not yet passed. Otherwise it MUST refuse it (`BTP_ERROR_TRUST_NOT_ALLOWED`). A record that keeps no `requestId`, one made before 1.2.0-rc.3.8, is never renewed: that pair waits for the trust to expire.
+- The receiving provider MUST record a renewal it takes as a new pending request under the new request's `id` (its `requestId`), and show it to its user to answer like any other. A repeat naming the old id then no longer matches, and is refused: a renewal works once per trust.
+- Every provider MUST write `requestId`, the trust request document's `id`, on every trust it records (see [Trust Record](../trustRecord.md)).
+
+`BtpsServer` checks all of this with `validateTrustRequest`, and hands a renewal it takes to its Transporter handlers with `arrival.renewsActiveTrust: true` (`BTPArrivalFacts`; see [Event handlers](../../getting-started/server/eventHandlers.md#a-renewal)). It writes no record itself. A device sets `renews` with `trust.request`'s `options.renews`. To a receiver whose server speaks 1.1, `renews` is left out with the other permission fields, and that receiver refuses the request as already active.
 
 ### The values, checked when opened
 
