@@ -40,6 +40,7 @@ This page is our recommendation for doing it safely: what changes for you, the o
 - [ ] A `1.2.0` document may carry 20 attachments of each type, and more where you set `maxAttachments`, on your server and on `decryptVerify` ([Attachments](../protocol/specifications/limits.md#attachments)). A `1.1.0` one still carries at most 10.
 - [ ] Three exports are removed: `BtpsServerSyncFactory` (`@btps/sdk/server/core`), and `InMemoryQueue` and `BTPSMessageQueue` (`@btps/sdk/server`).
 - [ ] The server signs every answer it gives ([Signed answers](../features/devices.md#signed-answers-and-a-device-that-requires-them)). Set `serverIdentity.selector`, the selector your key is published under: without it the server throws `INVALID_CONFIG` when it is built. Remove `signAnswers` if you set it: the option no longer exists. Keep the server's key where signing is cheap: a signer that calls KMS each time makes one KMS call per answer.
+- [ ] Since 1.2.0-rc.3.8, write `requestId`, the trust request document's `id`, on every trust you record, on both sides ([step 5](#5-store-the-new-trust-record-fields)). Record a request your handler gets with `arrival.renewsActiveTrust` as a new pending request under its own id: it renews a trust you hold as active ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). A device's send on a trust its user's own record holds as revoked is now refused by its own provider (`BTP_ERROR_TRUST_REVOKED`).
 - [ ] Remove `entityTypeOf` if you set it: the option no longer exists, and BTPS refuses no trust request for what it gives back for what it asks. If you want a rule, add it as middleware ([Holding requests to your own rule](../features/trustPermissions.md#holding-requests-to-your-own-rule)).
 
 **If you build a client or a device app:**
@@ -276,6 +277,27 @@ A trust record may carry `permissions`: what the request asked for, what was gra
 }
 ```
 
+**Write `requestId` on every trust.** Since 1.2.0-rc.3.8, every trust you record keeps the `id` of the trust request document it came from, as `requestId`: the requester when it sends the request, the receiver when it records it. A request that renews a trust names it by this id (`renews`), and is taken only when it matches, once ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). A record without it cannot be renewed: that pair waits for the trust to expire. Write it on every new trust from now on; a record made before keeps none.
+
+```json btps=record
+{
+  "id": "7cedf7a0bd8f21ab0f3d26cceebaa87e7ad177114ea51d23dc0123b4fe017e3d",
+  "senderId": "billing$vendorcorp.com",
+  "receiverId": "pay$client.com",
+  "status": "pending",
+  "createdAt": "2026-12-21T00:00:00.000Z",
+  "decidedBy": "",
+  "decidedAt": "",
+  "publicKeyBase64": "",
+  "publicKeyFingerprint": "",
+  "keyHistory": [],
+  "privacyType": "encrypted",
+  "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+}
+```
+
+A renewal your handler gets (`arrival.renewsActiveTrust`) is a whole new request: record it as pending under its own `id`, and show it to be answered afresh. Nothing carries over from the trust it renews: no permissions, no grants, no expiry.
+
 **Existing trusts need no migration.** A record without `permissions` stays an all-or-nothing trust. To give one permissions, either side sends a change once both run 1.2 ([Changing a trust later](../features/trustPermissions.md#changing-a-trust-later)).
 
 ## Adopting the new features
@@ -383,6 +405,7 @@ An implementation in another language reads the vector files directly; each says
 - **Moving `s=` before every key is published under it.** An identity that did not rotate is no longer found under the new selector, and its chain no longer anchors. Re-publish its unchanged key first.
 - **Keeping an expired key's DNS record.** A receiver that cannot reach your host takes the compromised key by DNS. Remove the record when you expire the key.
 - **Keeping `template` on a document with 1.2 fields.** Your own SDK refuses it before sending: `template is 1.1.0 only; in 1.2.0 a document's look is its boundView`. Remove `template`, and send a BoundView to keep the look ([Dropping `template`](#dropping-template)).
+- **Recording a trust without `requestId`.** A request renewing it is always refused, and the pair waits for the trust to expire.
 - **Deleting an old private key before its side-cars open.** Every stored document encrypted to it is lost for good.
 
 Every change is in the [changelog](https://github.com/openbtps/btps-node/blob/release/1.2/CHANGELOG.md).

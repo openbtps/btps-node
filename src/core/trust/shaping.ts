@@ -17,7 +17,7 @@ import { BTPErrorException } from '@core/error/index.js';
 import { artifactVersion, isVersionBelow } from '@core/server/constants/index.js';
 import type { BTPShaped, BTPShapedField } from '@core/server/types.js';
 
-const ENVELOPE_FIELDS = ['permissions', 'given', 'entityType', 'change'] as const;
+const ENVELOPE_FIELDS = ['permissions', 'given', 'entityType', 'change', 'renews'] as const;
 const DOCUMENT_FIELDS = ['own', 'verification'] as const;
 
 type Payload = { type?: string; document?: unknown; [key: string]: unknown };

@@ -215,6 +215,11 @@ export interface BTPTransporterArtifact extends BTPGenericArtifact<BTPDocType | 
   given?: BTPDetailPermission[];
   /** Since 1.2, on a TRUST_REQ: a change to an active trust, asking for the whole set now wanted. */
   change?: true;
+  /**
+   * Since 1.2, on a TRUST_REQ: the request id of the trust its sender ended on its own side and now
+   * asks for again. Taken only while the receiver's record is active and keeps that `requestId`.
+   */
+  renews?: string;
   /** Since 1.2, on an accepted TRUST_RES: the permission names given. */
   granted?: BTPPermissionName[];
   /** Since 1.2, on a BTPS_DOC under a trust with permissions: the type of the document it carries. */
@@ -237,6 +242,7 @@ export type BTPShapedField =
   | 'given'
   | 'entityType'
   | 'change'
+  | 'renews'
   | 'own'
   | 'verification';
 

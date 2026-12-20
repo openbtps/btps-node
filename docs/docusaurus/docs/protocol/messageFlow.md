@@ -174,15 +174,15 @@ sequenceDiagram
     S->>S: Create BTPS artifact with document, and since 1.2 permissions, entityType, given
     S->>S: Optionally encrypt the document to the receiver's public key
     S->>S: Sign the artifact with its own private key
-    S->>S: Store its own trust record (pending)
+    S->>S: Store its own trust record (pending), requestId = the request's id
     S->>R: Send BTPS artifact
 
     R->>R: Check size, version, signature and time window
     R->>R: Since 1.2, check the permission names on the envelope
-    R->>R: Check existing trust: refuse if active (unless a change), blocked or before retryAfterDate
+    R->>R: Check existing trust: refuse if active (unless a change, or a renewal naming its requestId), blocked or before retryAfterDate
     R->>R: Hand to the receiver's handler
     R->>R: Decrypt (if encrypted) and check the trust request document and its values
-    R->>R: Create trust record (pending), set retryAfterDate (anti-spam)
+    R->>R: Create trust record (pending, requestId), set retryAfterDate (anti-spam)
     R->>R: Make decision (accept, grant all or part, reject, block)
     R->>R: Update trust record status
 
@@ -201,9 +201,9 @@ sequenceDiagram
 4. **Cryptographic Signing**: BTPS artifact, including any ciphertext, signed with the sender's private key
 5. **Transmission**: BTPS artifact sent to receiver's BTPS server; the sender keeps a `pending` record of its request
 6. **Server Checks**: Receiver's server checks size, version, the sender's signature and the time window
-7. **Trust Check**: A request is refused while trust is already active, blocked, or before `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes a change (`change: true`), one at a time
+7. **Trust Check**: A request is refused while trust is already active, blocked, or before `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes a change (`change: true`), one at a time. Since 1.2.0-rc.3.8, it also takes a renewal: a request whose `renews` names the trust's `requestId`, once, after its requester ended the trust on its own side ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust))
 8. **Decryption**: Receiver decrypts the document with its own private key, if it was encrypted
-9. **Trust Record Creation**: Receiver creates trust record with `pending` status
+9. **Trust Record Creation**: Receiver creates trust record with `pending` status and, since 1.2.0-rc.3.8, `requestId`, the request's `id` (a renewal too, under its new id)
 10. **Anti-Spam Protection**: `retryAfterDate` set (recommended: 24 hours)
 11. **Decision Process**: Receiver reviews trust request document and makes decision
 12. **Response Creation**: Receiver creates trust response document

@@ -368,6 +368,7 @@ type BtpsAgentCommandOptions = BTPCryptoOptions & {
   entityType?: BTPEntityType; // trust.request, trust.respond
   given?: BTPDetailPermission[]; // trust.request
   change?: true; // trust.request
+  renews?: string; // trust.request, since 1.2.0-rc.3.8: the requestId of the trust the user ended
   granted?: BTPPermissionName[]; // trust.respond
   cosignatures?: BTPCosignature[]; // since 1.2: event.send only
 };
@@ -681,14 +682,19 @@ Represents a processed artifact that has been parsed and validated.
 
 ```ts
 type ProcessedArtifact =
-  | { artifact: BTPTransporterArtifact; isAgentArtifact: false; boundView?: BTPBoundViewResult } // since 1.2
-  | { artifact: BTPAgentArtifact; isAgentArtifact: true; respondNow: boolean };
+  | {
+      type: 'transporter';
+      artifact: BTPTransporterArtifact;
+      boundView?: BTPBoundViewResult; // since 1.2
+      renewsActiveTrust?: true; // since 1.2.0-rc.3.8 (BTPArrivalFacts)
+    }
+  | { type: 'agent'; artifact: BTPAgentArtifact; respondNow: boolean };
 ```
 
 **Variants:**
 
-- **Transporter Artifact**: Regular BTPS artifact with `isAgentArtifact: false`. Since 1.2, `boundView` is the [checked BoundView](#btpboundviewresult) of a document the server can read, once its signature and trust are checked
-- **Agent Artifact**: Agent-specific artifact with `isAgentArtifact: true` and `respondNow` flag
+- **Transporter Artifact**: Regular BTPS artifact, `type: 'transporter'`. Since 1.2, `boundView` is the [checked BoundView](#btpboundviewresult) of a document the server can read, once its signature and trust are checked. Since 1.2.0-rc.3.8, `renewsActiveTrust` marks a trust request that renews a trust held as active ([`BTPArrivalFacts`](#btparrivalfacts))
+- **Agent Artifact**: Agent-specific artifact, `type: 'agent'`, with the `respondNow` flag
 
 ### BTPContext
 
@@ -1548,6 +1554,7 @@ interface BTPTrustRecord {
   retryAfterDate?: string;
   metadata?: Record<string, unknown>;
   permissions?: BTPTrustRecordPermissions; // since 1.2: written by the platform; without it, a 1.1 trust
+  requestId?: string; // since 1.2.0-rc.3.8: the id of the trust request it came from; a provider MUST write it
 }
 
 // Since 1.2: written by the platform, never the BTPS server, which only reads them
@@ -1842,6 +1849,7 @@ interface BTPTransporterArtifact {
   entityType?: BTPEntityType; // TRUST_REQ with permissions, accepted TRUST_RES: 'person' | 'organisation'
   given?: BTPDetailPermission[]; // TRUST_REQ: the details the sender gives
   change?: true; // TRUST_REQ: a change to an active trust
+  renews?: string; // TRUST_REQ, since 1.2.0-rc.3.8: the requestId of the trust its sender ended, asked for again
   granted?: BTPPermissionName[]; // accepted TRUST_RES: the names given
   documentType?: BTPDocumentType; // BTPS_DOC under a trust with permissions
   cosignatures?: BTPCosignature[]; // since 1.2, a 1.2.0 BTPS_EVENT only: signed statements, 1 to 20, checked on receipt
@@ -2739,10 +2747,27 @@ type BTPDetailsNoteDoc = { message?: string | { format: 'text' | 'markdown'; con
 
 Since 1.2. What a `DETAILS_CHANGED` or `DETAILS_REQ` carries: no values, an optional note. Its names are on the envelope (`details`).
 
+### BTPArrivalFacts
+
+```ts
+interface BTPArrivalFacts {
+  renewsActiveTrust?: true;
+}
+```
+
+Since 1.2.0-rc.3.8, from `@btps/sdk/server`. What the server found of a transporter artifact on arrival, beyond the artifact: the third argument of a Transporter handler (`onIncomingArtifact`), and fields of the `ProcessedArtifact` a `forwardTo` handler and onArtifact middleware get. `renewsActiveTrust` is set on a `TRUST_REQ` whose `renews` named the active trust the receiver holds, by its `requestId`: the requester ended that trust on its own side and asks again. The provider MUST record it as a new pending request under the new request's id and show it to be answered like any other ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)).
+
 ### BTPShapedField
 
 ```ts
-type BTPShapedField = 'permissions' | 'given' | 'entityType' | 'change' | 'own' | 'verification';
+type BTPShapedField =
+  | 'permissions'
+  | 'given'
+  | 'entityType'
+  | 'change'
+  | 'renews' // since 1.2.0-rc.3.8
+  | 'own'
+  | 'verification';
 ```
 
 Since 1.2. What a trust request leaves out when its receiver's server speaks 1.1, as listed in `shaped` (`BTPShaped`).

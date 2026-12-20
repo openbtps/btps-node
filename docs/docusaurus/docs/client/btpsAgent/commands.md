@@ -75,6 +75,7 @@ if (result.error) {
 | `permissions`     | `BTPTrustPermissions`                | `trust.request`                                    | Since 1.2: the permissions asked for. Comes with `entityType`                                                                                                     |
 | `given`           | `BTPDetailPermission[]`              | `trust.request`                                    | Since 1.2: the `detail:` names of the details the user gives; their values go in the document                                                                     |
 | `change`          | `true`                               | `trust.request`                                    | Since 1.2: a change to an active trust, asking for the whole set now wanted                                                                                       |
+| `renews`          | `string`                             | `trust.request`                                    | Since 1.2.0-rc.3.8: the `requestId` of the trust the user ended, asked for again (see [Renewing a trust](#renewing-a-trust-you-ended)). Never with `change`        |
 | `granted`         | `BTPPermissionName[]`                | `trust.respond`                                    | Since 1.2, only when accepting: the permission names granted. Comes with `entityType`                                                                             |
 | `cosignatures`    | `BTPCosignature[]`                   | `event.send`                                       | Since 1.2: the cosignatures the event carries on its envelope, 1 to 20 (see [Agreements](../../features/agreements.md#a-signer-answers))                          |
 | `entityType`      | `'person'` or `'organisation'`       | `trust.request`, `trust.respond`                   | Since 1.2: what owns the user's address                                                                                                                           |
@@ -203,7 +204,19 @@ Sends a trust request to establish a trust relationship with another organizatio
 
 - `to` (`string`, required): Recipient identity (e.g., `client$company.com`).
 - `document` (`BTPTrustReqDoc`, required): Trust request document.
-- `options` (`BtpsAgentCommandOptions`, optional): Since 1.2, `permissions`, `entityType`, `given` and `change` ask for [trust permissions](../../features/trustPermissions.md).
+- `options` (`BtpsAgentCommandOptions`, optional): Since 1.2, `permissions`, `entityType`, `given` and `change` ask for [trust permissions](../../features/trustPermissions.md). Since 1.2.0-rc.3.8, `renews` renews a trust the user ended (below).
+
+#### Renewing a trust you ended
+
+Since 1.2.0-rc.3.8. When the user ended a trust with `trust.update` (revoked), the other side was not told and still holds it as active, so a plain `trust.request` is refused as already active. Name the trust in `options.renews`, by its `requestId`: the receiver takes the request once, as a new pending request, and answers it afresh. It is a 1.2.0 request, so it carries `permissions` and `entityType`; nothing carries over from the ended trust. See [Renewing a trust](../../protocol/specifications/transporter-artifact.md#renewing-a-trust).
+
+```ts
+await agent.command('trust.request', 'pay$client.example', newRequest, {
+  permissions: [{ name: 'send:invoice', required: true }],
+  entityType: 'organisation',
+  renews: endedTrust.requestId,
+});
+```
 
 **Document Structure** (`BTPTrustReqDoc`):
 
@@ -369,7 +382,7 @@ command('trust.update', to: string, document: BTPAgentMutation): Promise<BTPClie
 ```
 
 **Description:**
-Changes one of your trust records at your provider: revoke or block it, extend its expiry, or change its privacy type. Nothing is sent to the other side: the change takes effect on their next artifact, which is refused if the trust is no longer active.
+Changes one of your trust records at your provider: revoke or block it, extend its expiry, or change its privacy type. Nothing is sent to the other side: the change takes effect on their next artifact, which is refused if the trust is no longer active. Since 1.2.0-rc.3.8, your own provider also refuses your own sends on a trust you revoked; to ask for it again, renew it ([Renewing a trust you ended](#renewing-a-trust-you-ended)).
 
 **Arguments:**
 

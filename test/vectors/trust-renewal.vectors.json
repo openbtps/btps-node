@@ -1,0 +1,302 @@
+{
+  "description": "BTPS 1.2: a trust request that renews the trust its sender ended on its own side, naming that trust's request id (`renews`, a TRUST_REQ envelope field, 1.2.0 only, so the request carries permissions; never with `change`; at most 100 characters). `envelopes` are transporter artifacts as a server reads them on arrival. `requests` are trust requests against the receiver's `record` (null: none; a record without `requestId` is one made before it existed), `request` being the envelope's `change` and `renews`: a bare request on an active trust stays refused (`BTP_ERROR_TRUST_ALREADY_ACTIVE`); one with `renews` is taken only while the record is active and keeps that `requestId` (so once: the provider records it pending under the new request's id), and a blocked record or a future `retryAfterDate` still refuse it; any other is refused (`BTP_ERROR_TRUST_NOT_ALLOWED`). `expect` is `accept` or the BTPS error code. An implementation accepts every `accept` case and refuses every `refuse` case.",
+  "envelopes": [
+    {
+      "name": "a-renewal",
+      "artifact": {
+        "version": "1.2.0",
+        "issuedAt": "2026-10-19T00:00:00.000Z",
+        "id": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e800",
+        "type": "TRUST_REQ",
+        "from": "billing$vendor.example",
+        "to": "pay$client.example",
+        "selector": "btps1",
+        "signature": {
+          "algorithmHash": "sha256",
+          "value": "AA==",
+          "fingerprint": "AA=="
+        },
+        "encryption": {
+          "algorithm": "aes-256-gcm",
+          "encryptedKey": "AA==",
+          "iv": "AA==",
+          "authTag": "AA==",
+          "type": "standardEncrypt"
+        },
+        "document": "ciphertext",
+        "permissions": [
+          {
+            "name": "send:invoice",
+            "required": true
+          }
+        ],
+        "entityType": "organisation",
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "a-renewal-at-its-limit",
+      "artifact": {
+        "version": "1.2.0",
+        "issuedAt": "2026-10-19T00:00:00.000Z",
+        "id": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e801",
+        "type": "TRUST_REQ",
+        "from": "billing$vendor.example",
+        "to": "pay$client.example",
+        "selector": "btps1",
+        "signature": {
+          "algorithmHash": "sha256",
+          "value": "AA==",
+          "fingerprint": "AA=="
+        },
+        "encryption": {
+          "algorithm": "aes-256-gcm",
+          "encryptedKey": "AA==",
+          "iv": "AA==",
+          "authTag": "AA==",
+          "type": "standardEncrypt"
+        },
+        "document": "ciphertext",
+        "permissions": [
+          {
+            "name": "send:invoice",
+            "required": true
+          }
+        ],
+        "entityType": "organisation",
+        "renews": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "a-renewal-over-its-limit",
+      "artifact": {
+        "version": "1.2.0",
+        "issuedAt": "2026-10-19T00:00:00.000Z",
+        "id": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e802",
+        "type": "TRUST_REQ",
+        "from": "billing$vendor.example",
+        "to": "pay$client.example",
+        "selector": "btps1",
+        "signature": {
+          "algorithmHash": "sha256",
+          "value": "AA==",
+          "fingerprint": "AA=="
+        },
+        "encryption": {
+          "algorithm": "aes-256-gcm",
+          "encryptedKey": "AA==",
+          "iv": "AA==",
+          "authTag": "AA==",
+          "type": "standardEncrypt"
+        },
+        "document": "ciphertext",
+        "permissions": [
+          {
+            "name": "send:invoice",
+            "required": true
+          }
+        ],
+        "entityType": "organisation",
+        "renews": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+      },
+      "expect": "refuse",
+      "why": "renews is at most 100 characters"
+    },
+    {
+      "name": "a-renewal-in-a-1.1.0-artifact",
+      "artifact": {
+        "version": "1.1.0",
+        "issuedAt": "2026-10-19T00:00:00.000Z",
+        "id": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e803",
+        "type": "TRUST_REQ",
+        "from": "billing$vendor.example",
+        "to": "pay$client.example",
+        "selector": "btps1",
+        "signature": {
+          "algorithmHash": "sha256",
+          "value": "AA==",
+          "fingerprint": "AA=="
+        },
+        "encryption": {
+          "algorithm": "aes-256-gcm",
+          "encryptedKey": "AA==",
+          "iv": "AA==",
+          "authTag": "AA==",
+          "type": "standardEncrypt"
+        },
+        "document": "ciphertext",
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "refuse",
+      "why": "renews is only in a 1.2.0 artifact"
+    },
+    {
+      "name": "a-change-that-renews",
+      "artifact": {
+        "version": "1.2.0",
+        "issuedAt": "2026-10-19T00:00:00.000Z",
+        "id": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e804",
+        "type": "TRUST_REQ",
+        "from": "billing$vendor.example",
+        "to": "pay$client.example",
+        "selector": "btps1",
+        "signature": {
+          "algorithmHash": "sha256",
+          "value": "AA==",
+          "fingerprint": "AA=="
+        },
+        "encryption": {
+          "algorithm": "aes-256-gcm",
+          "encryptedKey": "AA==",
+          "iv": "AA==",
+          "authTag": "AA==",
+          "type": "standardEncrypt"
+        },
+        "document": "ciphertext",
+        "permissions": [
+          {
+            "name": "send:invoice",
+            "required": true
+          }
+        ],
+        "entityType": "organisation",
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04",
+        "change": true
+      },
+      "expect": "refuse",
+      "why": "a change renews nothing"
+    },
+    {
+      "name": "renews-on-a-trust-answer",
+      "artifact": {
+        "version": "1.2.0",
+        "issuedAt": "2026-10-19T00:00:00.000Z",
+        "id": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e805",
+        "type": "TRUST_RES",
+        "from": "pay$client.example",
+        "to": "billing$vendor.example",
+        "selector": "btps1",
+        "signature": {
+          "algorithmHash": "sha256",
+          "value": "AA==",
+          "fingerprint": "AA=="
+        },
+        "encryption": {
+          "algorithm": "aes-256-gcm",
+          "encryptedKey": "AA==",
+          "iv": "AA==",
+          "authTag": "AA==",
+          "type": "standardEncrypt"
+        },
+        "document": "ciphertext",
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "refuse",
+      "why": "renews is only on a TRUST_REQ"
+    }
+  ],
+  "requests": [
+    {
+      "name": "bare-on-an-active-trust",
+      "record": {
+        "status": "accepted",
+        "decidedAt": "2026-01-15T11:00:00.000Z",
+        "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "request": {},
+      "expect": "BTP_ERROR_TRUST_ALREADY_ACTIVE",
+      "why": "a bare request on an active trust stays refused"
+    },
+    {
+      "name": "renewing-the-active-trust",
+      "record": {
+        "status": "accepted",
+        "decidedAt": "2026-01-15T11:00:00.000Z",
+        "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "request": {
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "renewing-another-request",
+      "record": {
+        "status": "accepted",
+        "decidedAt": "2026-01-15T11:00:00.000Z",
+        "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "request": {
+        "renews": "req-other"
+      },
+      "expect": "BTP_ERROR_TRUST_NOT_ALLOWED",
+      "why": "renews names a request the record does not keep"
+    },
+    {
+      "name": "renewing-again-once-pending",
+      "record": {
+        "status": "pending",
+        "decidedAt": "",
+        "requestId": "req-new"
+      },
+      "request": {
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "BTP_ERROR_TRUST_NOT_ALLOWED",
+      "why": "the renewal was taken: the record is pending under the new request, so it works once"
+    },
+    {
+      "name": "renewing-a-record-without-requestId",
+      "record": {
+        "status": "accepted",
+        "decidedAt": "2026-01-15T11:00:00.000Z"
+      },
+      "request": {
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "BTP_ERROR_TRUST_NOT_ALLOWED",
+      "why": "a record made before requestId existed cannot be renewed: TRUST_END or expiry only"
+    },
+    {
+      "name": "renewing-before-the-retry-date",
+      "record": {
+        "status": "accepted",
+        "decidedAt": "2026-01-15T11:00:00.000Z",
+        "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04",
+        "retryAfterDate": "2999-01-01T00:00:00.000Z"
+      },
+      "request": {
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "BTP_ERROR_TRUST_NOT_ALLOWED",
+      "why": "retryAfterDate still holds"
+    },
+    {
+      "name": "renewing-with-no-trust",
+      "record": null,
+      "request": {
+        "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "expect": "BTP_ERROR_TRUST_NOT_ALLOWED",
+      "why": "there is no trust to renew"
+    },
+    {
+      "name": "first-request",
+      "record": null,
+      "request": {},
+      "expect": "accept"
+    },
+    {
+      "name": "after-an-end",
+      "record": {
+        "status": "revoked",
+        "decidedAt": "2026-01-15T11:00:00.000Z",
+        "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
+      },
+      "request": {},
+      "expect": "accept"
+    }
+  ]
+}

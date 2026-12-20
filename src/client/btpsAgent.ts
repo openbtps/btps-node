@@ -182,10 +182,10 @@ export class BtpsAgent extends BtpsClient {
     // Since 1.2: a trust request with permissions goes as its receiver's version allows.
     let shaped: BTPShaped | undefined;
     if (actionType === 'trust.request' && options?.permissions !== undefined) {
-      const { permissions, given, entityType, change } = options;
+      const { permissions, given, entityType, change, renews } = options;
       const composed = await composeTrustRequestFor(
         to,
-        { type: 'TRUST_REQ', document, permissions, given, entityType, change },
+        { type: 'TRUST_REQ', document, permissions, given, entityType, change, renews },
         { versionFallback: options.versionFallback, btpMtsOptions: this.options.btpMtsOptions },
       );
       if (composed.error) return await this.buildClientErrorResponse(composed.error);
@@ -198,6 +198,7 @@ export class BtpsAgent extends BtpsClient {
           given: undefined,
           entityType: undefined,
           change: undefined,
+          renews: undefined,
         };
       }
     }
@@ -285,6 +286,7 @@ export class BtpsAgent extends BtpsClient {
       ...(options?.entityType !== undefined && { entityType: options.entityType }),
       ...(options?.given !== undefined && { given: options.given }),
       ...(options?.change !== undefined && { change: options.change }),
+      ...(options?.renews !== undefined && { renews: options.renews }),
       ...(options?.granted !== undefined && { granted: options.granted }),
     };
 

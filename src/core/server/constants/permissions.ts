@@ -38,6 +38,8 @@ export const PERMISSION_ENVELOPE_FIELDS = {
   entityType: ['TRUST_REQ', 'TRUST_RES'],
   given: ['TRUST_REQ'],
   change: ['TRUST_REQ'],
+  // Since 1.2: the request id of the ended trust a request renews.
+  renews: ['TRUST_REQ'],
   granted: ['TRUST_RES'],
   documentType: ['BTPS_DOC'],
   details: DETAILS_ARTIFACT_TYPES,

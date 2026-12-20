@@ -78,6 +78,7 @@ export const BtpsAgentCommandSchema = z.object({
     entityType: z.enum(ENTITY_TYPES).optional(),
     given: z.array(z.string()).optional(),
     change: z.literal(true).optional(),
+    renews: z.string().min(1).max(BTPS_FIELD_LIMITS.trustRequest.renews).optional(),
     granted: z.array(z.string()).optional(),
     // Since 1.2: cosignatures, as the transporter artifact carries them; the receiving server checks them.
     cosignatures: boundedArray(
@@ -92,6 +93,7 @@ const TRUST_OPTION_ACTIONS = {
   permissions: ['trust.request'],
   given: ['trust.request'],
   change: ['trust.request'],
+  renews: ['trust.request'],
   granted: ['trust.respond'],
   entityType: ['trust.request', 'trust.respond'],
 } as const;
@@ -145,7 +147,7 @@ export const BtpsAgentCommandCallSchema = BtpsAgentCommandSchema.refine(
       ),
     {
       message:
-        'options.permissions, given and change are only on trust.request, granted only on trust.respond, and entityType on either',
+        'options.permissions, given, change and renews are only on trust.request, granted only on trust.respond, and entityType on either',
       path: ['options'],
     },
   )

@@ -100,6 +100,7 @@ export const BtpTransporterArtifactBaseSchema = z.object({
   entityType: z.enum(ENTITY_TYPES).optional(),
   given: namesFrom(DETAIL_PERMISSIONS).optional(),
   change: z.literal(true).optional(),
+  renews: z.string().min(1).max(BTPS_FIELD_LIMITS.trustRequest.renews).optional(),
   granted: namesFrom(PERMISSION_NAMES).optional(),
   documentType: z.enum(DOCUMENT_TYPES).optional(),
   details: namesFrom(DETAIL_PERMISSIONS, 1).optional(),
@@ -165,6 +166,10 @@ function permissionEnvelopeProblems(data: TransporterEnvelope): [string, string]
       'permissions',
       'a 1.2.0 TRUST_REQ asks for permissions; a request for everything is a 1.1.0 one',
     ]);
+  }
+
+  if (data.renews !== undefined && data.change) {
+    problems.push(['renews', 'a change renews nothing: renews is only on a new request']);
   }
 
   const { entityType } = data;

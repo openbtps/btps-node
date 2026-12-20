@@ -30,6 +30,7 @@ export const VECTOR_FILES = Object.freeze({
   responses: 'responses.vectors.json',
   trustPermissions: 'trust-permissions.vectors.json',
   details: 'details.vectors.json',
+  trustRenewal: 'trust-renewal.vectors.json',
   agreements: 'agreements.vectors.json',
   keyRotation: 'key-rotation.vectors.json',
   keyRotationSigners: 'key-signers.vectors.json',
@@ -164,6 +165,13 @@ export function loadVectorSet(dir) {
     for (const c of set.trustPermissions[key]) {
       requireFields(VECTOR_FILES.trustPermissions, c, ['name', 'artifact', ...more, 'expect']);
     }
+  }
+  requireFields(VECTOR_FILES.trustRenewal, set.trustRenewal, ['envelopes', 'requests']);
+  for (const c of set.trustRenewal.envelopes) {
+    requireFields(VECTOR_FILES.trustRenewal, c, ['name', 'artifact', 'expect']);
+  }
+  for (const c of set.trustRenewal.requests) {
+    requireFields(VECTOR_FILES.trustRenewal, c, ['name', 'record', 'request', 'expect']);
   }
   requireFields(VECTOR_FILES.details, set.details, ['envelopes', 'held']);
   for (const c of set.details.envelopes) {

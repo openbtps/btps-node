@@ -131,6 +131,8 @@ export type BtpsAgentCommandOptions = BTPCryptoOptions & {
   given?: BTPDetailPermission[];
   /** Since 1.2, on `trust.request` only: `true` for a change to an active trust, asking for the whole set now wanted. */
   change?: true;
+  /** Since 1.2, on `trust.request` only: the request id of the trust the user ended, asked for again (`renews`). */
+  renews?: string;
   /** Since 1.2, on `trust.respond` only, and only when accepting: the permission names granted. */
   granted?: BTPPermissionName[];
   /**

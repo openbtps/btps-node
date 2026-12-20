@@ -68,7 +68,7 @@ Every one of these is proven against the published `@btps/sdk` 1.1.3, both ways,
 
 ## A trust request, shaped for a 1.1 receiver
 
-Before it signs a trust request **with permissions**, the agent or `signEncrypt` asks the receiver's server its version with one `PING`. To a 1.1 server it goes as 1.1 allows: without `permissions`, `given`, `entityType` and `change`, and without `own` and `verification`, stamped `1.1.0`. The result says so:
+Before it signs a trust request **with permissions**, the agent or `signEncrypt` asks the receiver's server its version with one `PING`. To a 1.1 server it goes as 1.1 allows: without `permissions`, `given`, `entityType`, `change` and `renews`, and without `own` and `verification`, stamped `1.1.0`. The result says so:
 
 ```ts
 const { payload, shaped } = await signEncrypt(to, sender, request, options);

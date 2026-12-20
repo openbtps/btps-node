@@ -115,7 +115,7 @@ Registers a handler for specific types of incoming artifacts.
 - **type**: `'Agent' | 'Transporter'` – Type of artifact to handle
 - **handler**: Function to handle the artifact
   - For Agent: `(artifact: BTPAgentArtifact & { respondNow: boolean }, resCtx: ArtifactResCtx) => void`
-  - For Transporter: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult) => void | Promise<void>`. Since 1.2, `boundView` is the document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), checked once the signature and trust are, for a document the server can read; absent when there is none
+  - For Transporter: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult, arrival?: BTPArrivalFacts) => void | Promise<void>`. Since 1.2, `boundView` is the document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), checked once the signature and trust are, for a document the server can read; absent when there is none. Since 1.2.0-rc.3.8, `arrival` ([`BTPArrivalFacts`](./typesAndInterfaces.md#btparrivalfacts)) says what else the server found: `renewsActiveTrust: true` on a trust request that renews a trust you hold as active, which you record as a new pending request under its own id ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The same flag is on the `ProcessedArtifact` a `forwardTo` handler and onArtifact middleware get
 
 The server answers a transporter artifact with success only after every Transporter handler has returned, so a handler should return once the artifact is safely stored or queued. If a handler throws, the sender gets an error instead and can send again.
 

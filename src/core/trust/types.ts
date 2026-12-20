@@ -52,6 +52,7 @@ export type BTPTrustRecord = Omit<BTPStorageRecord, 'updatedAt'> & {
   retryAfterDate?: string; // @optional Retry date of the future in ISO Format. Useful to block revoked and rejected trust sending new trust request
   metadata?: Record<string, unknown>; // @optional Metadata of the trust record
   permissions?: BTPTrustRecordPermissions; // since 1.2: written by the platform; without it, a 1.1 trust
+  requestId?: string; // since 1.2: the `id` of the TRUST_REQ document this trust came from; a provider MUST write it on every trust it records; a request that renews the trust names it
 };
 
 export interface BTPTrustReqDoc {

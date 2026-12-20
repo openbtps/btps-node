@@ -65,6 +65,10 @@ has a limit.
 | `logoUrl`     | 2,048 |
 | `websiteUrl`  | 2,048 |
 
+Since 1.2.0-rc.3.8, the request's envelope field `renews`, the request id of
+the trust it renews ([Renewing a trust](./transporter-artifact.md#renewing-a-trust)),
+is at most 100 characters, `BTPS_FIELD_LIMITS.trustRequest.renews`.
+
 ### Trust response (`TRUST_RES`)
 
 | Field       | Limit |
@@ -371,6 +375,7 @@ them instead of copying them:
 import { BTPS_FIELD_LIMITS } from '@btps/sdk/server';
 
 BTPS_FIELD_LIMITS.trustRequest.reason; // 2000
+BTPS_FIELD_LIMITS.trustRequest.renews; // 100, since 1.2.0-rc.3.8
 BTPS_FIELD_LIMITS.documentId; // 100
 BTPS_FIELD_LIMITS.letter.content; // 100000
 BTPS_FIELD_LIMITS.lineItems.rows; // 10000
