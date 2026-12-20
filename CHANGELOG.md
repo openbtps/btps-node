@@ -56,6 +56,11 @@ released in step, unchanged.
 
 ### Changed
 
+- **A device's own provider does not send on an ended trust.** `BtpsServer`
+  refuses a device's `artifact.send` of a document when the user's own record
+  of that trust is revoked, and its `event.send` when the user's records hold
+  no trust active either way and one revoked (`BTP_ERROR_TRUST_REVOKED`),
+  whatever the other side still holds.
 - The nest example's trust record keeps every status, `retryAfterDate`,
   `requestId` and `permissions`.
 

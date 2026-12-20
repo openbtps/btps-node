@@ -1244,6 +1244,9 @@ export class BtpsServer {
     if (artifact.action === 'artifact.send' && carried?.type === 'BTPS_DOC') {
       return this.verifyDocumentSend(carried);
     }
+    if (artifact.action === 'event.send' && carried?.type === 'BTPS_EVENT') {
+      return this.verifyEventSend(carried);
+    }
     if ((DETAILS_ARTIFACT_TYPES as readonly string[]).includes(carried?.type)) {
       return this.verifyDetailsSend(carried);
     }
@@ -1260,12 +1263,35 @@ export class BtpsServer {
   ): Promise<{ isTrusted: boolean; error?: BTPErrorException }> {
     // Documents travel only along the trust's direction, id(from → to), unlike details refresh, which reads either direction.
     const record = await this.trustStore.getById(computeTrustId(carried.from, carried.to));
+    // Since 1.2: a trust the user's own record holds as ended is not sent on, whatever the receiver still holds.
+    if (record?.status === 'revoked') {
+      return { isTrusted: false, error: this.getTrustRefusalError(record) };
+    }
     const refusal = isTrustActive(record) && record && documentTypeRefusal(carried, record);
     if (refusal) {
       return {
         isTrusted: false,
         error: new BTPErrorException(refusal.error, { cause: refusal.problem }),
       };
+    }
+    return { isTrusted: true, error: undefined };
+  }
+
+  /**
+   * Since 1.2: a device's event, checked by its own provider before it goes.
+   * An event travels over a trust in either direction; when the user's own
+   * records hold none active and one ended, it is not sent.
+   */
+  private async verifyEventSend(
+    carried: BTPTransporterArtifact,
+  ): Promise<{ isTrusted: boolean; error?: BTPErrorException }> {
+    const records = await Promise.all([
+      this.trustStore.getById(computeTrustId(carried.from, carried.to)),
+      this.trustStore.getById(computeTrustId(carried.to, carried.from)),
+    ]);
+    const ended = records.find((record) => record?.status === 'revoked');
+    if (ended && !records.some(isTrustActive)) {
+      return { isTrusted: false, error: this.getTrustRefusalError(ended) };
     }
     return { isTrusted: true, error: undefined };
   }
