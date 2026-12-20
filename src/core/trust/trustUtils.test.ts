@@ -66,9 +66,47 @@ describe('isTrustActive()', () => {
 });
 
 describe('validateTrustRequest()', () => {
-  it('returns invalid if trust is active', () => {
+  it('returns invalid if trust is active: a bare request is refused as already active', () => {
     const trust = makeTrust({ status: 'accepted' });
-    expect(validateTrustRequest(trust).isValid).toBe(false);
+    const { isValid, error } = validateTrustRequest(trust);
+    expect(isValid).toBe(false);
+    expect(error?.code).toBe('BTP_ERROR_TRUST_ALREADY_ACTIVE');
+  });
+
+  describe('since 1.2, a renewal (renews)', () => {
+    const active = (overrides: Partial<BTPTrustRecord> = {}) =>
+      makeTrust({ status: 'accepted', requestId: 'req-1', ...overrides });
+
+    it('is taken on the active trust that keeps the request id it names', () => {
+      expect(validateTrustRequest(active(), { renews: 'req-1' }).isValid).toBe(true);
+    });
+
+    it('is refused naming another request id', () => {
+      const { isValid, error } = validateTrustRequest(active(), { renews: 'req-0' });
+      expect(isValid).toBe(false);
+      expect(error?.code).toBe('BTP_ERROR_TRUST_NOT_ALLOWED');
+    });
+
+    it('is refused once the trust is pending under the new request: it works once', () => {
+      const renewed = makeTrust({ status: 'pending', requestId: 'req-2' });
+      expect(validateTrustRequest(renewed, { renews: 'req-1' }).isValid).toBe(false);
+    });
+
+    it('is refused on a record that keeps no request id, or with no trust at all', () => {
+      expect(
+        validateTrustRequest(active({ requestId: undefined }), { renews: 'req-1' }).isValid,
+      ).toBe(false);
+      expect(validateTrustRequest(undefined, { renews: 'req-1' }).isValid).toBe(false);
+    });
+
+    it('still honours a retryAfterDate', () => {
+      const trust = active({ retryAfterDate: future.toISOString() });
+      expect(validateTrustRequest(trust, { renews: 'req-1' }).isValid).toBe(false);
+    });
+
+    it('is refused with change', () => {
+      expect(validateTrustRequest(active(), { change: true, renews: 'req-1' }).isValid).toBe(false);
+    });
   });
 
   it('returns invalid if trust is blocked', () => {

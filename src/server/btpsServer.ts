@@ -116,6 +116,7 @@ import type {
   MiddlewareContext,
   MiddlewareDefinition,
   ProcessedArtifact,
+  BTPArrivalFacts,
   ArtifactResCtx,
   BTPContext,
   PreProcessedArtifact,
@@ -990,6 +991,12 @@ export class BtpsServer {
       return this.sendBtpsError(resCtx.socket, wireError, resCtx.reqId);
     }
     this.tellDetails(data);
+    // Since 1.2: a renewal of a trust held as active reaches the handlers flagged as one.
+    const arrived: ProcessedArtifact =
+      trust.renewsActiveTrust && data.type === 'transporter'
+        ? { ...data, renewsActiveTrust: true }
+        : data;
+    reqCtx.data = arrived;
 
     // Execute before onArtifact middleware
     const beforeOnArtifactResponseSent = await this.executeMiddleware(
@@ -1000,7 +1007,7 @@ export class BtpsServer {
     if (beforeOnArtifactResponseSent) return; // Response already sent, stop processing
 
     // Core message processing (non-negotiable)
-    const isResponseSent = await this.processMessage(data, resCtx, reqCtx);
+    const isResponseSent = await this.processMessage(arrived, resCtx, reqCtx);
     if (isResponseSent) return; // Response already sent, stop processing
 
     // Execute after onArtifact middleware (if any)
@@ -1540,7 +1547,7 @@ export class BtpsServer {
    */
   private async verifyTrust(
     data: ProcessedArtifact,
-  ): Promise<{ isTrusted: boolean; error?: BTPErrorException }> {
+  ): Promise<{ isTrusted: boolean; error?: BTPErrorException; renewsActiveTrust?: true }> {
     const { artifact, type } = data;
 
     if (type === 'agent') return this.verifyAgentTrust(artifact);
@@ -1572,7 +1579,9 @@ export class BtpsServer {
 
     if (artifact.type === 'TRUST_REQ') {
       const { isValid, error } = validateTrustRequest(trustRecord, artifact);
-      return { isTrusted: isValid, error };
+      // Since 1.2: a renewal of the active trust its sender ended, taken: a new request, and says so.
+      const renews = isValid && artifact.renews !== undefined;
+      return { isTrusted: isValid, error, ...(renews && { renewsActiveTrust: true as const }) };
     } else {
       if (!isTrustActive(trustRecord)) {
         return { isTrusted: false, error: this.getTrustRefusalError(trustRecord) };
@@ -1760,8 +1769,10 @@ export class BtpsServer {
       const listeners = this.emitter.listeners('transporterArtifact') as ((
         a: BTPTransporterArtifact,
         boundView?: BTPBoundViewResult,
+        arrival?: BTPArrivalFacts,
       ) => unknown)[];
-      await Promise.all(listeners.map(async (listener) => listener(artifact, boundView)));
+      const arrival: BTPArrivalFacts = data.renewsActiveTrust ? { renewsActiveTrust: true } : {};
+      await Promise.all(listeners.map(async (listener) => listener(artifact, boundView, arrival)));
     }
     await this._forwardArtifact(data);
     return false;
@@ -2189,12 +2200,14 @@ export class BtpsServer {
   ): void;
 
   // Function overload for 'Transporter'
-  // Since 1.2, `boundView` says whether a readable document's BoundView may be shown.
+  // Since 1.2, `boundView` says whether a readable document's BoundView may be shown, and
+  // `arrival` what else the server found: a renewal of an active trust (`renewsActiveTrust`).
   public onIncomingArtifact(
     type: 'Transporter',
     handler: (
       artifact: BTPTransporterArtifact,
       boundView?: BTPBoundViewResult,
+      arrival?: BTPArrivalFacts,
     ) => void | Promise<void>,
   ): void;
 
@@ -2208,6 +2221,7 @@ export class BtpsServer {
       | ((
           artifact: BTPTransporterArtifact,
           boundView?: BTPBoundViewResult,
+          arrival?: BTPArrivalFacts,
         ) => void | Promise<void>),
   ) {
     if (type === 'Agent') {

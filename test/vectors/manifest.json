@@ -27,6 +27,7 @@
     "sync.vectors.json": "9824a6f90d052606ce97ba8b7d8e4cbc12c7df959acb5264dc71007779424dee",
     "time-window.vectors.json": "9135f8c26d7bdbb3bd35e349e01af599f127d950a030d58134d6591944d2ee57",
     "trust-permissions.vectors.json": "f6fe71d91eb036c7201fe3f3ce5cdb9f5ceb24e3a29eeafd82e06fa9594e94e7",
+    "trust-renewal.vectors.json": "8de52d8a2fe72f08de44a336ce0282e78546e8fc552b7a0cf1d36680e1550baf",
     "versions.vectors.json": "e5ec2fd93ad00b76c27ccb2e5bd625f6465e1991e4e69b643ffa8f7473df94fb"
   }
 }

@@ -4,6 +4,61 @@ All notable changes to `@btps/sdk` and the BTPS protocol it implements. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0-rc.3.8] — 2026-12-21 (beta, release candidate)
+
+A requester that ends a trust on its own side can ask for it again. Before,
+its receiver's provider, never told of the end, still held the trust as active
+and refused every new request as already trusted, until the trust expired (up
+to a year). A request may now name the trust its sender ended (`renews`); it
+is taken once, as a new pending request. A bare request on an active trust is
+still refused. Everything else is as in rc.3.7 below; `@btps/boundview` is
+released in step, unchanged.
+
+### Decided
+
+- A bare trust request on an active trust stays refused
+  (`BTP_ERROR_TRUST_ALREADY_ACTIVE`): that refusal is the shield against
+  repeated asking. Only a request naming the ended trust's request id
+  (`renews`) gets through, once. (Founder, 2026-12-21.)
+- A trust record keeps the id of the request it came from (`requestId`). A
+  provider MUST write it on every trust it records from this release on; a
+  record made before has none and cannot be renewed: that pair recovers when
+  the trust expires. (Founder, 2026-12-21.)
+- The SDK server never writes a trust record: the provider records a renewal
+  as pending in its handler. (Founder, 2026-11-07.)
+- The release is 1.2.0-rc.3.8. (Founder, 2026-12-21.)
+
+### Added
+
+- **`renews`, a request that asks again for the trust its sender ended.** A
+  new `TRUST_REQ` envelope field, 1.2.0 only (so the request carries
+  permissions), never with `change`, at most 100 characters
+  (`BTPS_FIELD_LIMITS.trustRequest.renews`): the `requestId` of the ended
+  trust. `validateTrustRequest` takes it only while the receiver's record is
+  active and keeps that same `requestId`, and all the other limits hold
+  (blocked, `retryAfterDate`); otherwise it is refused,
+  `BTP_ERROR_TRUST_NOT_ALLOWED`. A record without `requestId` cannot be
+  renewed. The provider records a taken renewal as a new pending request under
+  the new request's id, so a repeat naming the old id no longer matches: it
+  works once per trust. A device sets it with `trust.request`'s
+  `options.renews`; to a 1.1 receiver it is left out with the other permission
+  fields (`shaped.leftOut`), and that receiver refuses the request as already
+  trusted.
+- **`renewsActiveTrust`.** A renewal that was taken reaches the Transporter
+  handlers flagged as one: a third handler argument, `BTPArrivalFacts`
+  (`{ renewsActiveTrust?: true }`), and the same field on what `forwardTo` and
+  onArtifact middleware get.
+- **`BTPTrustRecord.requestId`**, optional: the id of the trust request the
+  trust came from (`BtpTrustRecordSchema` takes it).
+- **Golden vectors**: `test/vectors/trust-renewal.vectors.json`, renewing
+  envelopes to accept and refuse, and requests, bare and renewing, against the
+  receiver's record.
+
+### Changed
+
+- The nest example's trust record keeps every status, `retryAfterDate`,
+  `requestId` and `permissions`.
+
 ## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
 
 `BtpsClient` sends a large artifact without holding it twice: it writes the

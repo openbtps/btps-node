@@ -25,6 +25,8 @@ export const BTPS_FIELD_LIMITS = {
     message: 5000,
     logoUrl: 2048,
     websiteUrl: 2048,
+    // Since 1.2, on the envelope: the request id of the trust a request renews.
+    renews: 100,
   },
   trustResponse: {
     id: 100,

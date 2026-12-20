@@ -39,41 +39,46 @@ export const isTrustActive = (trust?: BTPTrustRecord): boolean => {
  * considers blocked and retryAfterDate as one can send new trust request after the retryAfterDate
  * Since 1.2, a change (`change: true`) is the one request an active trust takes,
  * one at a time: never while the receiver's record has a change pending, and
- * never without an active trust.
+ * never without an active trust. Also since 1.2, a request may say it renews a
+ * trust its sender ended (`renews`, that trust's request id): it is taken only
+ * when the record is active and keeps that same `requestId`, so it works once
+ * per trust; any other request with `renews` is refused, and a bare request on
+ * an active trust stays refused (`BTP_ERROR_TRUST_ALREADY_ACTIVE`).
  * @param trust - The trust record to check
  * @param request - The request's envelope
  * @returns Object indicating validity and optional BTPS error
  */
 export const validateTrustRequest = (
   trust?: BTPTrustRecord,
-  request?: { change?: true },
+  request?: { change?: true; renews?: string },
 ): { isValid: boolean; error?: BTPErrorException } => {
+  const notAllowed = (cause?: string) => ({
+    isValid: false,
+    error: new BTPErrorException(BTP_ERROR_TRUST_NOT_ALLOWED, cause ? { cause } : undefined),
+  });
   const isActive = isTrustActive(trust);
+  if (request?.change && request.renews !== undefined) {
+    return notAllowed('a change renews nothing');
+  }
   if (isActive && request?.change) {
     if (!trust?.permissions?.pendingChange) return { isValid: true, error: undefined };
-    return {
-      isValid: false,
-      error: new BTPErrorException(BTP_ERROR_TRUST_NOT_ALLOWED, {
-        cause: 'a change is already pending on this trust',
-      }),
-    };
+    return notAllowed('a change is already pending on this trust');
   }
-  if (isActive)
+  if (request?.renews !== undefined) {
+    // Since 1.2: a renewal names the active trust its sender ended, by that trust's request id.
+    if (!isActive || !trust?.requestId || trust.requestId !== request.renews) {
+      return notAllowed(`no active trust with request id ${request.renews} to renew`);
+    }
+  } else if (isActive) {
     return { isValid: false, error: new BTPErrorException(BTP_ERROR_TRUST_ALREADY_ACTIVE) };
-  if (request?.change) {
-    return {
-      isValid: false,
-      error: new BTPErrorException(BTP_ERROR_TRUST_NOT_ALLOWED, {
-        cause: 'a change is only to an active trust',
-      }),
-    };
   }
+  if (request?.change) return notAllowed('a change is only to an active trust');
 
   if (trust?.status === 'blocked')
     return { isValid: false, error: new BTPErrorException(BTP_ERROR_TRUST_BLOCKED) };
 
   if (trust?.retryAfterDate && new Date(trust.retryAfterDate).getTime() > Date.now()) {
-    return { isValid: false, error: new BTPErrorException(BTP_ERROR_TRUST_NOT_ALLOWED) };
+    return notAllowed();
   }
 
   return { isValid: true, error: undefined };
