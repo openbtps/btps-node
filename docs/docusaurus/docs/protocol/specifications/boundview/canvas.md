@@ -118,16 +118,25 @@ How a gradient is drawn is on [Rendering](./rendering.md#shapes).
 
 | What | Limit |
 | --- | --- |
-| A canvas, as JSON | 384 KiB |
+| A canvas, as JSON | 1.5 MiB (1,572,864 bytes) |
 | `page.width` | 1 to 2,000 |
-| `page.height` | 1 to 20,000 |
+| `page.height`, the whole canvas, every page | 1 to 40,000 |
 | `page.breaks` | 100 |
 | Fonts | 8 |
 | Images | 8 |
-| Elements | 2,000 |
-| Text, label and signature elements together | 1,000 |
-| A position or size | -20,000 to 20,000 |
+| Elements | 10,000 |
+| Text, label and signature elements together | 5,000 |
+| A position or size | -40,000 to 40,000 |
 | Contrast tests on one BoundView | 20,000,000 ([Checks](./checks.md#contrast)) |
+| Key-facts work on one BoundView | 500,000 ([Checks](./checks.md#key-facts)) |
+
+5,000 text elements are several hundred invoice lines, over about 25 to 30
+A4 pages, and a `page.height` of 40,000 is about 35 A4 pages. Since
+1.2.0-rc.3.8: a receiver on an earlier release candidate takes only 384 KiB,
+2,000 elements, 1,000 text elements and 20,000 for `page.height` and a
+position ([Limits](../limits.md#boundview)).
 
 The limits for fonts, images, paths and text are on their own pages, and all
-of them on [Limits](../limits.md#boundview).
+of them on [Limits](../limits.md#boundview). In code they are
+`BTPS_FIELD_LIMITS.boundView`, from `@btps/sdk`, `@btps/sdk/server` and the
+browser-safe `@btps/sdk/boundview`.

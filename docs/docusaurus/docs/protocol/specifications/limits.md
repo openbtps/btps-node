@@ -161,31 +161,48 @@ Since 1.2, in a `1.2.0` artifact: a document's BoundView, `boundView`, on any
 document type. Each limit is described on its
 [BoundView](./boundview/overview.md) page.
 
-| What                                                   |              Limit |
-| ------------------------------------------------------ | -----------------: |
-| a BoundView, as JSON                                   |            384 KiB |
-| `page.width`                                           |           1 to 2,000 |
-| `page.height`                                          |          1 to 20,000 |
-| `page.breaks`                                          |                100 |
-| elements                                               |              2,000 |
-| text, label and signature elements together            |              1,000 |
-| a position or size                                     | -20,000 to 20,000 |
-| a label's `text`                                       |                500 |
-| a path's `d`                                           |             20,000 |
-| all paths' `d` together                                |            100,000 |
-| a gradient's stops                                     |                  8 |
-| fonts                                                  |                  8 |
-| glyphs a font                                          |                256 |
-| a glyph's `path`                                       |              4,000 |
-| kerning pairs a font                                   |              4,096 |
-| a font's `fallback`                                    |            4 names |
-| images                                                 |                  8 |
-| an image's `width`, `height`                           |           1 to 1,024 |
-| pixels an image                                        |            262,144 |
-| an image's `data` (base64)                             |            256 KiB |
-| a money format's `prefix`, `suffix`                    |                  8 |
-| a groups format's `sizes`                              |            1 to 32 |
-| contrast tests on one BoundView                        |         20,000,000 |
+The limits leave room for a long document: 5,000 text elements are several
+hundred invoice lines, over about 25 to 30 A4 pages, and 40,000 px is about
+35 A4 pages. A BoundView at these limits is about 1.2 MB of JSON, a small part
+of the [64 MB](#artifact-size) every 1.2 server takes. The last two rows are
+work budgets, for the [contrast](./boundview/checks.md#contrast) and
+[key facts](./boundview/checks.md#key-facts) checks: a BoundView that needs
+more work fails the check, so it is not shown, and its document is accepted.
+
+:::note Since 1.2.0-rc.3.8
+These limits were raised in 1.2.0-rc.3.8, from 384 KiB, 2,000 elements, 1,000
+text elements and 20,000 for `page.height` and a position or size. A receiver
+on 1.2.0-rc.3.7 or earlier refuses a BoundView over those as not well formed,
+and so refuses its document. A sender that sends to one keeps to the old
+limits, or sends the document without a BoundView.
+:::
+
+| What                                        |                     Limit |
+| ------------------------------------------- | ------------------------: |
+| a BoundView, as JSON                        | 1.5 MiB (1,572,864 bytes) |
+| `page.width`                                |                1 to 2,000 |
+| `page.height`, the whole canvas, every page |               1 to 40,000 |
+| `page.breaks`                               |                       100 |
+| elements                                    |                    10,000 |
+| text, label and signature elements together |                     5,000 |
+| a position or size                          |         -40,000 to 40,000 |
+| a label's `text`                            |                       500 |
+| a path's `d`                                |                    20,000 |
+| all paths' `d` together                     |                   100,000 |
+| a gradient's stops                          |                         8 |
+| fonts                                       |                         8 |
+| glyphs a font                               |                       256 |
+| a glyph's `path`                            |                     4,000 |
+| kerning pairs a font                        |                     4,096 |
+| a font's `fallback`                         |                   4 names |
+| images                                      |                         8 |
+| an image's `width`, `height`                |                1 to 1,024 |
+| pixels an image                             |                   262,144 |
+| an image's `data` (base64)                  |                   256 KiB |
+| a money format's `prefix`, `suffix`         |                         8 |
+| a groups format's `sizes`                   |                   1 to 32 |
+| contrast tests on one BoundView             |                20,000,000 |
+| key-facts work on one BoundView             |                   500,000 |
 
 ### Agreement
 
@@ -365,10 +382,13 @@ after decrypting, the checks `signEncrypt` and `decryptVerify` run
 ### In code
 
 The same numbers are exported, so a platform can set its form fields from
-them instead of copying them:
+them, and check a document or a BoundView against the numbers a receiver
+uses, instead of copying them. `BTPS_FIELD_LIMITS` comes from `@btps/sdk`,
+from `@btps/sdk/server`, and from `@btps/sdk/boundview`, which is safe in a
+browser or a web worker. It is the same read-only object from each:
 
 ```ts
-import { BTPS_FIELD_LIMITS } from '@btps/sdk/server';
+import { BTPS_FIELD_LIMITS } from '@btps/sdk';
 
 BTPS_FIELD_LIMITS.trustRequest.reason; // 2000
 BTPS_FIELD_LIMITS.documentId; // 100
@@ -378,6 +398,8 @@ BTPS_FIELD_LIMITS.lineItems.cell; // 1000, since 1.2
 BTPS_FIELD_LIMITS.agreement.statementPaddingBucket; // 4096, since 1.2
 BTPS_FIELD_LIMITS.agreement.cosignatureCiphertextChars; // 262144, since 1.2
 BTPS_FIELD_LIMITS.documentAttachments; // { standard: 20, ceiling: 1000 }, since 1.2
+BTPS_FIELD_LIMITS.boundView.textElements; // 5000, since 1.2
+BTPS_FIELD_LIMITS.boundView.json; // 1572864 bytes, since 1.2
 ```
 
 ## Receiver settings

@@ -441,8 +441,9 @@ A browser or app that draws or captures a BoundView without the rest of the
 SDK can import from `@btps/sdk/boundview`, which is browser-safe and holds
 only the schema, bindings and checks: `BtpBoundViewSchema`, `isPathData`,
 `boundValue`, `bindingProblem`, `markdownHidden`, `checkBoundView`,
-`keyFacts`, `boundViewResultOf`, `writtenValue`, `CONTRAST_WORK_LIMIT` and
-the types.
+`keyFacts`, `boundViewResultOf`, `writtenValue`, `CONTRAST_WORK_LIMIT`,
+`KEY_FACTS_WORK_LIMIT`, the protocol's limits `BTPS_FIELD_LIMITS` (a
+BoundView's are `BTPS_FIELD_LIMITS.boundView`) and the types.
 
 Advanced: `boundViewToSvg(document, boundView, bundled?)` from
 `@btps/boundview` gives the drawing the engine reads, for a BoundView that

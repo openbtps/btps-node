@@ -215,6 +215,29 @@ Every other character but a space must be shown. `markdownHidden(text)`,
 from `@btps/sdk/boundview`, marks these characters in a text, and
 `keyFacts(document)` lists a document's key facts.
 
+#### The key facts work budget
+
+Since 1.2.0-rc.3.8, the key facts check does at most 500,000 units of work
+on one BoundView (`KEY_FACTS_WORK_LIMIT`). Count, for each key fact the
+document carries:
+
+- one for each format the BoundView writes a value of the fact's kind in,
+  the kind being Money, Date, Percent or Text, as
+  [Fields that can be bound](./bindings.md#fields-that-can-be-bound) says
+  (no format at all counts as one);
+- and, for each `text` element that writes the fact in that format, one,
+  plus one for each character of the fact the element shows: the characters
+  its `range` names, or the whole written value.
+
+A BoundView that needs more fails "Key facts" with the problem
+`{ "check": "keyFacts", "message": "it is too complex to check its key facts" }`,
+which names no field. It is not shown, and its document is accepted, as for
+any check that fails. A long invoice uses a small part of the budget: one of
+967 lines, with 4,996 text elements, needs about 42,000. A crafted
+BoundView, with a format of its own for each text over a document of many
+key facts, reaches the budget and is stopped there, so a receiver is never
+made to work without end.
+
 ### Shown in full
 
 Each bound value, written in its format, or the part of it its `range`
@@ -324,7 +347,8 @@ one BoundView. Count, for every sample row of every fact, each edge of each
 `path` beneath it, plus each sample point times each fill and each image
 beneath it, plus each image's pixels (`width × height`) once in the
 BoundView, when the image is first read. A BoundView that needs more fails
-"Not hidden", so a receiver is never made to work without end.
+"Not hidden", so a receiver is never made to work without end. The key facts
+check has a budget of its own ([The key facts work budget](#the-key-facts-work-budget)).
 
 ### Nothing to fetch, nothing to run
 

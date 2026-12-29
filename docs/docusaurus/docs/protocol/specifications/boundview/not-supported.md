@@ -91,18 +91,18 @@ snapshot keeps under some [limits](../limits.md#boundview) itself: it
 downscales images, cuts gradient stops and clamps letter spacing. It does not
 keep under these:
 
-| Limit                 | Value                               | A design that reaches it                                                                 |
-| --------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| Images                | 8                                   | More than 8 of: `<img>` elements, `url()` background layers, and SVGs drawn as pixels    |
-| Image data            | 256 KiB of base64 an image          | A photo: images travel as lossless pixels                                                |
-| Text size             | 6 to 400 px                         | Any text smaller than 6 px, small capitals included, or larger than 400 px               |
-| Path characters       | 20,000 a path, 100,000 in all       | A complex SVG logo path, or many shadows, dashed borders, stripes and transformed labels |
-| Elements              | 2,000, of which 1,000 text elements | A long document, or many shadow layers                                                   |
-| Page width            | 2,000 px                            | A preview wider than 2,000 CSS pixels, or overflowing past that                          |
-| Glyphs                | 256 a font                          | More than 256 different characters in one font                                           |
-| Kerning pairs         | 4,096 a font                        | A font with many kerning pairs among the characters used                                 |
-| Label                 | 500 characters                      | One line of one text node longer than 500 characters                                     |
-| The BoundView as JSON | 384 KiB                             | Images and paths together                                                                |
+| Limit                 | Value                                | A design that reaches it                                                                 |
+| --------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Images                | 8                                    | More than 8 of: `<img>` elements, `url()` background layers, and SVGs drawn as pixels    |
+| Image data            | 256 KiB of base64 an image           | A photo: images travel as lossless pixels                                                |
+| Text size             | 6 to 400 px                          | Any text smaller than 6 px, small capitals included, or larger than 400 px               |
+| Path characters       | 20,000 a path, 100,000 in all        | A complex SVG logo path, or many shadows, dashed borders, stripes and transformed labels |
+| Elements              | 10,000, of which 5,000 text elements | A long document, or many shadow layers                                                   |
+| Page width            | 2,000 px                             | A preview wider than 2,000 CSS pixels, or overflowing past that                          |
+| Glyphs                | 256 a font                           | More than 256 different characters in one font                                           |
+| Kerning pairs         | 4,096 a font                         | A font with many kerning pairs among the characters used                                 |
+| Label                 | 500 characters                       | One line of one text node longer than 500 characters                                     |
+| The BoundView as JSON | 1.5 MiB                              | Images and paths together                                                                |
 
 ### Covered by a positioned element
 
