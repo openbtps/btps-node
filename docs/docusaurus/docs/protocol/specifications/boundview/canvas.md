@@ -131,10 +131,7 @@ How a gradient is drawn is on [Rendering](./rendering.md#shapes).
 | Key-facts work on one BoundView | 500,000 ([Checks](./checks.md#key-facts)) |
 
 5,000 text elements are several hundred invoice lines, over about 25 to 30
-A4 pages, and a `page.height` of 40,000 is about 35 A4 pages. Since
-1.2.0-rc.3.8: a receiver on an earlier release candidate takes only 384 KiB,
-2,000 elements, 1,000 text elements and 20,000 for `page.height` and a
-position ([Limits](../limits.md#boundview)).
+A4 pages, and a `page.height` of 40,000 is about 35 A4 pages.
 
 The limits for fonts, images, paths and text are on their own pages, and all
 of them on [Limits](../limits.md#boundview). In code they are

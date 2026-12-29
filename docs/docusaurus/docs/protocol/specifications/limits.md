@@ -169,14 +169,6 @@ work budgets, for the [contrast](./boundview/checks.md#contrast) and
 [key facts](./boundview/checks.md#key-facts) checks: a BoundView that needs
 more work fails the check, so it is not shown, and its document is accepted.
 
-:::note Since 1.2.0-rc.3.8
-These limits were raised in 1.2.0-rc.3.8, from 384 KiB, 2,000 elements, 1,000
-text elements and 20,000 for `page.height` and a position or size. A receiver
-on 1.2.0-rc.3.7 or earlier refuses a BoundView over those as not well formed,
-and so refuses its document. A sender that sends to one keeps to the old
-limits, or sends the document without a BoundView.
-:::
-
 | What                                        |                     Limit |
 | ------------------------------------------- | ------------------------: |
 | a BoundView, as JSON                        | 1.5 MiB (1,572,864 bytes) |

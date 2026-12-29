@@ -217,7 +217,7 @@ from `@btps/sdk/boundview`, marks these characters in a text, and
 
 #### The key facts work budget
 
-Since 1.2.0-rc.3.8, the key facts check does at most 500,000 units of work
+The key facts check does at most 500,000 units of work
 on one BoundView (`KEY_FACTS_WORK_LIMIT`). Count, for each key fact the
 document carries:
 
