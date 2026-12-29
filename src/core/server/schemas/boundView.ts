@@ -30,3 +30,5 @@ export {
   type BTPBoundViewProblem,
   type BTPBoundViewCheck,
 } from './boundViewChecks.js';
+// The protocol's field limits, a BoundView's among them (`BTPS_FIELD_LIMITS.boundView`): what a capture is held to.
+export { BTPS_FIELD_LIMITS } from '../constants/limits.js';

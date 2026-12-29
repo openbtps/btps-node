@@ -12,6 +12,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { BtpBoundViewSchema, isPathData } from './boundViewSchema.js';
+import { BTPS_FIELD_LIMITS } from '../constants/limits.js';
 import { boundValue, bindingProblem } from './boundViewBindings.js';
 
 const font = { unitsPerEm: 1000, ascent: 800, descent: 200, glyphs: { A: { advance: 500 } } };
@@ -35,6 +36,28 @@ const label = (more: object = {}) => ({
   colour: '#000000',
   ...more,
 });
+
+const limits = BTPS_FIELD_LIMITS.boundView;
+const rect = { type: 'rect', x: 0, y: 0, width: 1, height: 1 };
+const bytes = (value: object) => new TextEncoder().encode(JSON.stringify(value)).length;
+/**
+ * A well-formed BoundView of exactly `size` bytes as JSON: labels of 500 characters, then one whose text takes up what
+ * is left, in one- and two-byte characters (a label is at most 500 characters, so it holds up to 1,000 bytes).
+ */
+const ofBytes = (size: number) => {
+  const longest = limits.label;
+  const empty = bytes(view());
+  const full = bytes(view({}, [label({ text: 'A'.repeat(longest) })])) - empty;
+  // Each full label is followed by a comma; the last label's text is what remains, from 1 to `full + 1` bytes.
+  const count = Math.floor((size - empty - full + longest - 1) / (full + 1));
+  const rest = size - empty - count * (full + 1) - (full - longest);
+  const wide = Math.max(0, rest - longest);
+  const last = 'A'.repeat(rest - 2 * wide) + 'é'.repeat(wide);
+  return view({}, [
+    ...Array.from({ length: count }, () => label({ text: 'A'.repeat(longest) })),
+    label({ text: last }),
+  ]);
+};
 
 describe("a BoundView's shape", () => {
   it('reads exactly the path commands, each with its own count of numbers', () => {
@@ -132,9 +155,33 @@ describe("a BoundView's shape", () => {
   });
 
   it('counts text, label and signature elements against their own limit', () => {
-    const labels = Array.from({ length: 1001 }, () => label());
-    expect(takes(view({}, labels))).toBe(false);
+    const labels = Array.from({ length: limits.textElements + 1 }, () => label());
+    const refused = BtpBoundViewSchema.safeParse(view({}, labels));
+    expect(refused.error?.issues.map(({ message }) => message)).toEqual([
+      `at most ${limits.textElements} text, label and signature elements`,
+    ]);
     expect(takes(view({}, labels.slice(1)))).toBe(true);
+  });
+
+  it('carries at most its limit of elements', () => {
+    const rects = Array.from({ length: limits.elements + 1 }, () => rect);
+    expect(takes(view({}, rects.slice(1)))).toBe(true);
+    const refused = BtpBoundViewSchema.safeParse(view({}, rects));
+    expect(refused.error?.issues).toHaveLength(1);
+    expect(refused.error?.issues[0]?.path).toEqual(['elements']);
+    expect(refused.error?.issues[0]?.message).toMatch(`at most ${limits.elements}`);
+  });
+
+  it('spans pages up to its height, every point on it within its limit', () => {
+    const page = (height: number) => ({ page: { width: 600, height, breaks: [1123, 2246] } });
+    expect(takes(view(page(limits.pageHeight), [{ ...rect, y: limits.position - 1 }]))).toBe(true);
+    expect(takes(view(page(limits.pageHeight + 0.01)))).toBe(false);
+    expect(takes(view(page(limits.pageHeight), [{ ...rect, y: limits.position + 0.01 }]))).toBe(
+      false,
+    );
+    expect(
+      takes(view(page(limits.pageHeight), [{ ...rect, height: limits.position + 0.01 }])),
+    ).toBe(false);
   });
 
   it('carries up to eight fonts', () => {
@@ -144,8 +191,19 @@ describe("a BoundView's shape", () => {
     expect(takes(view({ fonts: fonts(9) }))).toBe(false);
   });
 
-  it('refuses a canvas larger than 384 KiB as JSON before reading it', () => {
-    const result = BtpBoundViewSchema.safeParse(view({ padding: 'x'.repeat(400 * 1024) }));
+  it('takes a canvas of exactly its limit as JSON, and refuses one byte more', () => {
+    const exactly = ofBytes(limits.json);
+    expect(bytes(exactly)).toBe(limits.json);
+    expect(takes(exactly)).toBe(true);
+    const over = ofBytes(limits.json + 1);
+    expect(bytes(over)).toBe(limits.json + 1);
+    expect(BtpBoundViewSchema.safeParse(over).error?.issues.map(({ message }) => message)).toEqual([
+      `a BoundView is at most ${limits.json} bytes as JSON`,
+    ]);
+  });
+
+  it('refuses a canvas larger than its limit as JSON before reading it', () => {
+    const result = BtpBoundViewSchema.safeParse(view({ padding: 'x'.repeat(limits.json) }));
     expect(result.success).toBe(false);
     expect(result.error?.issues).toHaveLength(1);
   });

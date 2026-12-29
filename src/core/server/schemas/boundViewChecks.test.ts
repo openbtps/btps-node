@@ -345,6 +345,47 @@ describe('not hidden', () => {
     ]);
   });
 
+  it('finds what lies over and under a fact anywhere on a long canvas, and nothing that lies elsewhere', () => {
+    // Thirty A4 pages; the facts on the twentieth. A dark band under one fact and a cover over another, both on that
+    // page; the same band and cover on other pages; a page-high sheet under everything; and a fact beyond the canvas.
+    const top = 19 * 1123;
+    const onPage = facts().map((element) => ({ ...element, y: element.y + top }));
+    const sheet = { type: 'rect', x: 0, y: 0, width: 600, height: 30 * 1123, fill: '#ffffff' };
+    const band = (y: number) => ({
+      type: 'rect',
+      x: 0,
+      y,
+      width: 600,
+      height: 14,
+      fill: '#0f1b2d',
+    });
+    const cover = (y: number) => ({
+      type: 'rect',
+      x: 0,
+      y,
+      width: 50,
+      height: 10,
+      fill: '#ffffff',
+    });
+    const beyond = { ...text('title'), y: 30 * 1123 + 500 };
+    const result = check(
+      [
+        sheet,
+        band(500),
+        band(top + 39),
+        ...onPage,
+        cover(top + 70),
+        cover(40),
+        cover(29 * 1123),
+        beyond,
+      ],
+      invoice,
+      { page: { width: 600, height: 30 * 1123 } },
+    );
+    // The second fact (on the band) is unreadable, the third covered, the last outside the canvas.
+    expect(failed(result).map(({ element }) => element)).toEqual([4, 5, 11]);
+  });
+
   it('fails a BoundView too complex to check, rather than working without end', () => {
     // Curves flatten to 16 edges each, every one crossing every row of a tall fact's box.
     const curves = Array.from(
