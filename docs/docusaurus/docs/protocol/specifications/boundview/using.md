@@ -55,7 +55,7 @@ pnpm add @btps/boundview@next
 BoundView is part of 1.2, which is the `next` release until 1.2.0 ships: without `@next`, a package manager installs `@btps/boundview` 0.0.0, not the 1.2 release. See [Migrating from 1.1 to 1.2](../../../whats-new/version-1-2-migration.md).
 :::
 
-`@btps/boundview` depends on `@btps/sdk` (`^1.2.0-rc.3.2`), so installing it
+`@btps/boundview` depends on `@btps/sdk` (`^1.2.0-rc.3.8`), so installing it
 alone brings what it needs, with any package manager. It uses only the SDK's
 browser-safe entry, `@btps/sdk/boundview` (schema, bindings and checks), so a
 frontend bundle never includes the SDK's server or client code.

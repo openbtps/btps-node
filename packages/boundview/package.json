@@ -37,7 +37,7 @@
     "generate-glyphs": "node scripts/generate-bundled-glyphs.mjs"
   },
   "dependencies": {
-    "@btps/sdk": "^1.2.0-rc.3.2",
+    "@btps/sdk": "^1.2.0-rc.3.8",
     "@resvg/resvg-wasm": "2.6.2",
     "brotli": "2.1.0",
     "fflate": "^0.8.3",
