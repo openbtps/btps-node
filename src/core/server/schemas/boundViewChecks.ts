@@ -98,7 +98,10 @@ const overlaps = (a: Box, b: Box) =>
   a.top < b.bottom - OVERLAP_TOLERANCE &&
   b.top < a.bottom - OVERLAP_TOLERANCE;
 
-const textBox = (element: { x: number; y: number; width: number; size: number; font: string }, view: BTPBoundView): Box => {
+const textBox = (
+  element: { x: number; y: number; width: number; size: number; font: string },
+  view: BTPBoundView,
+): Box => {
   const font = view.fonts?.[element.font];
   const scale = font ? element.size / font.unitsPerEm : 0;
   return {
@@ -113,7 +116,10 @@ type Point = [number, number];
 
 /** A path's outlines as polygons, each `Q` and `C` flattened into 16 equal parameter steps. */
 const polygons = (d: string): Point[][] => {
-  const tokens = d.trim().split(/[\s,]+|(?=[A-Z])|(?<=[A-Z])/).filter(Boolean);
+  const tokens = d
+    .trim()
+    .split(/[\s,]+|(?=[A-Z])|(?<=[A-Z])/)
+    .filter(Boolean);
   const outlines: Point[][] = [];
   let current: Point[] = [];
   let at: Point = [0, 0];
@@ -156,8 +162,14 @@ const polygons = (d: string): Point[][] => {
                 u * u * from[1] + 2 * u * t * c1[1] + t * t * end[1],
               ]
             : [
-                u * u * u * from[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * end[0],
-                u * u * u * from[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * end[1],
+                u * u * u * from[0] +
+                  3 * u * u * t * c1[0] +
+                  3 * u * t * t * c2[0] +
+                  t * t * t * end[0],
+                u * u * u * from[1] +
+                  3 * u * u * t * c1[1] +
+                  3 * u * t * t * c2[1] +
+                  t * t * t * end[1],
               ],
         );
       }
@@ -207,7 +219,7 @@ const rowOf = (edges: Edge[], y: number): Row => {
   const spans: [number, number][] = [];
   for (const [ax, ay, bx, by] of edges) {
     if (ay === y && by === y) spans.push([Math.min(ax, bx), Math.max(ax, bx)]);
-    else if ((ay <= y) !== (by <= y)) {
+    else if (ay <= y !== by <= y) {
       crossings.push([ax + ((y - ay) * (bx - ax)) / (by - ay), by > ay ? 1 : -1]);
     }
   }
@@ -305,7 +317,9 @@ const paintAt = (paint: Paint, [x, y]: Point): Rgba => {
       const f = o2 === o1 ? 1 : (t - o1) / (o2 - o1);
       const a = parse(c1);
       const b = parse(c2);
-      return [0, 1, 2, 3].map((k) => (a[k] as number) + ((b[k] as number) - (a[k] as number)) * f) as Rgba;
+      return [0, 1, 2, 3].map(
+        (k) => (a[k] as number) + ((b[k] as number) - (a[k] as number)) * f,
+      ) as Rgba;
     }
   }
   return parse(last[1]);
@@ -349,16 +363,23 @@ export const keyFacts = (document: Doc): string[] => {
       | undefined;
     if (items === undefined) return [];
     const roles = items.roles ?? {};
-    const named = Object.keys(roles).filter((column) => roles[column] === 'description' || roles[column] === 'lineTotal');
+    const named = Object.keys(roles).filter(
+      (column) => roles[column] === 'description' || roles[column] === 'lineTotal',
+    );
     const columns = Object.keys(roles).length > 0 ? named : items.columns;
     return items.rows.flatMap((row, index) =>
-      columns.filter((column) => row[column] !== undefined).map((column) => `lineItems.rows.${index}.${column}`),
+      columns
+        .filter((column) => row[column] !== undefined)
+        .map((column) => `lineItems.rows.${index}.${column}`),
     );
   };
   // Each earning, deduction or contribution: what it is, and how much.
   const entries = (key: string) =>
     Array.isArray(document[key])
-      ? (document[key] as unknown[]).flatMap((_, index) => [`${key}.${index}.description`, `${key}.${index}.amount`])
+      ? (document[key] as unknown[]).flatMap((_, index) => [
+          `${key}.${index}.description`,
+          `${key}.${index}.amount`,
+        ])
       : [];
   // What a document carries is shown, but for what the receiver's app shows apart from the BoundView (who sent it, who
   // it is for), what follows from what is shown (a subtotal; a discount the total already takes off), and what does
@@ -396,8 +417,17 @@ const requiredCharacters = (text: string, markdown: boolean): boolean[] => {
 };
 
 const isMarkdown = (document: Doc, field: string) => {
-  const value = field === 'body.content' ? document.body : field === 'description' ? document.description : undefined;
-  return typeof value === 'object' && value !== null && (value as { format?: unknown }).format === 'markdown';
+  const value =
+    field === 'body.content'
+      ? document.body
+      : field === 'description'
+        ? document.description
+        : undefined;
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { format?: unknown }).format === 'markdown'
+  );
 };
 
 // ---- The checks ----
@@ -411,7 +441,9 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
   const problems: BTPBoundViewProblem[] = [];
   const texts = view.elements
     .map((element, index) => ({ element, index }))
-    .filter((entry): entry is { element: TextElement; index: number } => entry.element.type === 'text');
+    .filter(
+      (entry): entry is { element: TextElement; index: number } => entry.element.type === 'text',
+    );
 
   // Key facts: each one the document carries is written on the page, in every character it must show. A text shows a
   // fact when it is bound to it, or to another field whose value it writes exactly the same (a receipt's total and the
@@ -427,8 +459,14 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
       if (other === undefined || other.kind !== value.kind) continue;
       const format = { format: element.bind.format } as TextElement['bind'];
       const written = writtenValue(value, { ...format, field } as TextElement['bind']);
-      if (written === '' || writtenValue(other, { ...format, field: element.bind.field } as TextElement['bind']) !== written) continue;
-      if (element.bind.field !== field && isMarkdown(document, element.bind.field) !== markdown) continue;
+      if (
+        written === '' ||
+        writtenValue(other, { ...format, field: element.bind.field } as TextElement['bind']) !==
+          written
+      )
+        continue;
+      if (element.bind.field !== field && isMarkdown(document, element.bind.field) !== markdown)
+        continue;
       const key = JSON.stringify(element.bind.format ?? null);
       const way = ways.get(key) ?? { written: [...written], shown: [...written].map(() => false) };
       const [from, to] = element.bind.range ?? [0, way.written.length];
@@ -436,18 +474,30 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
       ways.set(key, way);
     }
     if (ways.size === 0) {
-      problems.push({ check: 'keyFacts', field, message: `${field} is a key fact and is not shown` });
+      problems.push({
+        check: 'keyFacts',
+        field,
+        message: `${field} is a key fact and is not shown`,
+      });
       continue;
     }
     const whole = [...ways.values()].some(({ written, shown }) => {
       const required = requiredCharacters(written.join(''), markdown);
       return required.every((needed, at) => !needed || shown[at]);
     });
-    if (!whole) problems.push({ check: 'keyFacts', field, message: `every word of ${field} is shown` });
+    if (!whole)
+      problems.push({ check: 'keyFacts', field, message: `every word of ${field} is shown` });
   }
   const signatory = (document.signatory ?? {}) as { visualSignature?: unknown };
-  if (signatory.visualSignature !== undefined && !view.elements.some(({ type }) => type === 'signature')) {
-    problems.push({ check: 'keyFacts', field: 'signatory.visualSignature', message: 'the signature is shown' });
+  if (
+    signatory.visualSignature !== undefined &&
+    !view.elements.some(({ type }) => type === 'signature')
+  ) {
+    problems.push({
+      check: 'keyFacts',
+      field: 'signatory.visualSignature',
+      message: 'the signature is shown',
+    });
   }
 
   // Shown in full: every character has a glyph in its own font, and the value fits, down to 3/4 of size and 6px.
@@ -460,9 +510,17 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
     const smallest = Math.max(element.size * 0.75, 6);
     const width = measured(text, font, Math.min(smallest, element.size), spacing);
     if (width === undefined) {
-      problems.push({ check: 'shownInFull', element: index, message: 'a character has no glyph in its font' });
+      problems.push({
+        check: 'shownInFull',
+        element: index,
+        message: 'a character has no glyph in its font',
+      });
     } else if (width > element.width) {
-      problems.push({ check: 'shownInFull', element: index, message: 'the value does not fit its box' });
+      problems.push({
+        check: 'shownInFull',
+        element: index,
+        message: 'the value does not fit its box',
+      });
     }
   }
 
@@ -484,10 +542,18 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
       case 'path': {
         const half = element.stroke === undefined ? 0 : (element.strokeWidth ?? 0) / 2;
         const bounds = boundsOf(polygons(element.d).flat());
-        return { left: bounds.left - half, right: bounds.right + half, top: bounds.top - half, bottom: bounds.bottom + half };
+        return {
+          left: bounds.left - half,
+          right: bounds.right + half,
+          top: bounds.top - half,
+          bottom: bounds.bottom + half,
+        };
       }
       default: {
-        const half = element.type === 'rect' && element.stroke !== undefined ? (element.strokeWidth ?? 0) / 2 : 0;
+        const half =
+          element.type === 'rect' && element.stroke !== undefined
+            ? (element.strokeWidth ?? 0) / 2
+            : 0;
         return {
           left: element.x - half,
           top: element.y - half,
@@ -498,7 +564,9 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
     }
   };
   const boxes = view.elements.map(boxOf);
-  const edges = view.elements.map((element) => (element.type === 'path' ? edgesOf(polygons(element.d)) : []));
+  const edges = view.elements.map((element) =>
+    element.type === 'path' ? edgesOf(polygons(element.d)) : [],
+  );
   const page = parse(view.page.background ?? '#ffffff');
   const pageColour = over([255, 255, 255], page);
   let work = 0;
@@ -508,13 +576,20 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
   view.elements.forEach((element, index) => {
     if (element.type !== 'text' && element.type !== 'signature') return;
     const box = boxes[index] as Box;
-    const hidden = (message: string) => problems.push({ check: 'notHidden', element: index, message });
+    const hidden = (message: string) =>
+      problems.push({ check: 'notHidden', element: index, message });
     // As for overlaps, a box that meets the page's edge by the rounding of a sum is inside it.
     const t = OVERLAP_TOLERANCE;
-    if (box.left < -t || box.top < -t || box.right > view.page.width + t || box.bottom > view.page.height + t) {
+    if (
+      box.left < -t ||
+      box.top < -t ||
+      box.right > view.page.width + t ||
+      box.bottom > view.page.height + t
+    ) {
       hidden('it lies outside the page');
     }
-    if (boxes.slice(index + 1).some((later) => overlaps(box, later))) hidden('an element drawn after it covers it');
+    if (boxes.slice(index + 1).some((later) => overlaps(box, later)))
+      hidden('an element drawn after it covers it');
     const ink = over(pageColour, parse(element.colour));
     // Everything drawn under it: shapes by their paint, images by their own pixels.
     const beneath = view.elements
@@ -522,7 +597,8 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
       .map((earlier, at) => ({ earlier, at }))
       .filter(
         ({ earlier, at }) =>
-          (((earlier.type === 'rect' || earlier.type === 'path') && earlier.fill !== undefined) || earlier.type === 'image') &&
+          (((earlier.type === 'rect' || earlier.type === 'path') && earlier.fill !== undefined) ||
+            earlier.type === 'image') &&
           overlaps(box, boxes[at] as Box),
       );
     for (const { earlier } of beneath) {
@@ -551,13 +627,25 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
             const image = view.images?.[earlier.image];
             const pixels = decoded.get(earlier.image);
             if (!image || !pixels || !rectCovers(earlier, [x, y])) return;
-            const px = Math.min(image.width - 1, Math.max(0, Math.floor(((x - earlier.x) / earlier.width) * image.width)));
-            const py = Math.min(image.height - 1, Math.max(0, Math.floor(((y - earlier.y) / earlier.height) * image.height)));
+            const px = Math.min(
+              image.width - 1,
+              Math.max(0, Math.floor(((x - earlier.x) / earlier.width) * image.width)),
+            );
+            const py = Math.min(
+              image.height - 1,
+              Math.max(0, Math.floor(((y - earlier.y) / earlier.height) * image.height)),
+            );
             const i = (py * image.width + px) * 4;
-            colour = over(colour, [pixels[i] ?? 0, pixels[i + 1] ?? 0, pixels[i + 2] ?? 0, ((pixels[i + 3] ?? 0) / 255) * (earlier.opacity ?? 1)]);
+            colour = over(colour, [
+              pixels[i] ?? 0,
+              pixels[i + 1] ?? 0,
+              pixels[i + 2] ?? 0,
+              ((pixels[i + 3] ?? 0) / 255) * (earlier.opacity ?? 1),
+            ]);
             return;
           }
-          if ((earlier.type !== 'rect' && earlier.type !== 'path') || earlier.fill === undefined) return;
+          if ((earlier.type !== 'rect' && earlier.type !== 'path') || earlier.fill === undefined)
+            return;
           const row = rows[n];
           const covers =
             earlier.type === 'rect'
@@ -587,9 +675,13 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
  * one that was not, and whose BoundView is not well formed, is never shown.
  */
 export const boundViewResultOf = (document: unknown): BTPBoundViewResult | undefined => {
-  if (typeof document !== 'object' || document === null || !('boundView' in document)) return undefined;
+  if (typeof document !== 'object' || document === null || !('boundView' in document))
+    return undefined;
   const parsed = BtpBoundViewSchema.safeParse(document.boundView);
   return parsed.success
     ? checkBoundView(document as Doc, parsed.data)
-    : { show: false, problems: [{ check: 'wellFormed', message: 'the BoundView is not well formed' }] };
+    : {
+        show: false,
+        problems: [{ check: 'wellFormed', message: 'the BoundView is not well formed' }],
+      };
 };
