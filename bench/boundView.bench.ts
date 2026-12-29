@@ -269,3 +269,56 @@ for (const [name, cap] of [
     );
   });
 }
+
+// Crafted to cost: 10,000 lines (20,000 key facts) and 4,990 texts, each written in a money format of its own, so
+// every fact would be tried in every format. The key facts' work budget stops it, and it is not shown.
+{
+  const invoice = invoiceOf(10);
+  const rows = Array.from({ length: 10000 }, (_, at) => ({
+    Description: `Line ${at}`,
+    Qty: '1',
+    'Unit price': 1,
+    Tax: 0,
+    Amount: at + 1,
+  }));
+  const texts = Array.from({ length: 4990 }, (_, at) => ({
+    type: 'text',
+    bind: {
+      field: `lineItems.rows.${at}.Amount`,
+      format: { money: { group: ',', decimal: '.', prefix: `P${at}` } },
+    },
+    x: 48,
+    y: 20 + (at % 1600) * 24,
+    width: 300,
+    align: 'start',
+    font: 'body',
+    size: 11,
+    colour: '#1f2933',
+  }));
+  const crafted = {
+    ...invoice,
+    lineItems: { ...invoice.lineItems, rows },
+    boundView: {
+      ...invoice.boundView,
+      page: { width: PAGE.width, height: 40000 },
+      elements: texts,
+    },
+  };
+  const result = boundViewResultOf(crafted);
+  if (
+    result?.show !== false ||
+    !result.problems.some(({ message }) => /too complex to check its key facts/.test(message))
+  ) {
+    throw new Error('the crafted invoice is not stopped by the key facts work budget');
+  }
+  describe('crafted: 10,000 lines, 4,990 text elements, each in a money format of its own', () => {
+    const options = { iterations: 5, warmupIterations: 1, time: 0, warmupTime: 0 };
+    bench(
+      'the checks (boundViewResultOf), stopped by the key facts work budget',
+      () => {
+        boundViewResultOf(crafted);
+      },
+      options,
+    );
+  });
+}

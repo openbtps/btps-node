@@ -294,6 +294,16 @@ const rowCovers = (row: Row, rule: 'nonzero' | 'evenodd', x: number): boolean =>
  */
 export const CONTRAST_WORK_LIMIT = 20_000_000;
 
+/**
+ * The most work the key-facts check does on one BoundView: a fact written in
+ * one of the formats its kind is drawn in, and each character a text that
+ * writes it shows. A long invoice's 5,000 text elements need about 42,000;
+ * a BoundView that would need more fails the check, so a crafted one (a format
+ * of its own for every text, over a document of many facts) never makes a
+ * receiver work without end.
+ */
+export const KEY_FACTS_WORK_LIMIT = 500_000;
+
 /** Whether a rectangle's fill, with its corners rounded, covers `point`. A point on an edge is covered. */
 const rectCovers = (
   rect: { x: number; y: number; width: number; height: number; radius?: number | number[] },
@@ -518,13 +528,20 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
     list.push({ element, markdown: isMarkdown(document, element.bind.field) });
     writers.set(writes, list);
   }
-  for (const field of keyFacts(document)) {
+  // Each fact is written in each format its kind is drawn in, and each text that writes it marks what it shows: that is
+  // the work, counted, and a BoundView that needs more than KEY_FACTS_WORK_LIMIT of it is not shown.
+  let factsWork = 0;
+  facts: for (const field of keyFacts(document)) {
     const value = boundValue(document, field);
     if (value === undefined) continue;
     const markdown = isMarkdown(document, field);
     // Each way the fact is written on the page, and which of its characters are shown that way.
     const ways = new Map<string, { written: string[]; shown: boolean[] }>();
     for (const [key, format] of formatsOf.get(value.kind) ?? []) {
+      if (++factsWork > KEY_FACTS_WORK_LIMIT) {
+        problems.push({ check: 'keyFacts', message: 'it is too complex to check its key facts' });
+        break facts;
+      }
       const written = writtenValue(value, { format, field } as TextElement['bind']);
       if (written === '') continue;
       for (const { element, markdown: its } of writers.get(
@@ -536,6 +553,7 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
           shown: [...written].map(() => false),
         };
         const [from, to] = element.bind.range ?? [0, way.written.length];
+        factsWork += 1 + Math.max(0, Math.min(to, way.written.length) - from);
         for (let at = from; at < Math.min(to, way.written.length); at++) way.shown[at] = true;
         ways.set(key, way);
       }
@@ -682,67 +700,70 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
     }
     const xs = samples(box.left, box.right);
     let readable = true;
-    for (const y of samples(box.top, box.bottom)) {
-      work += xs.length * beneath.length;
-      if (work > CONTRAST_WORK_LIMIT) break;
-      const rows = beneath.map(({ earlier, at }) => {
-        if (earlier.type !== 'path') return undefined;
-        work += (edges[at] as Edge[]).length;
-        return work > CONTRAST_WORK_LIMIT ? undefined : rowOf(edges[at] as Edge[], y);
-      });
-      if (work > CONTRAST_WORK_LIMIT) break;
-      for (const x of xs) {
-        let colour = pageColour;
-        beneath.forEach(({ earlier }, n) => {
-          if (earlier.type === 'image') {
-            // The image's pixel at this point, as it is drawn there: stretched to its box, its corners rounded.
-            const image = view.images?.[earlier.image];
-            const pixels = decoded.get(earlier.image);
-            if (!image || !pixels || !rectCovers(earlier, [x, y])) return;
-            const px = Math.min(
-              image.width - 1,
-              Math.max(0, Math.floor(((x - earlier.x) / earlier.width) * image.width)),
-            );
-            const py = Math.min(
-              image.height - 1,
-              Math.max(0, Math.floor(((y - earlier.y) / earlier.height) * image.height)),
-            );
-            const i = (py * image.width + px) * 4;
-            colour = over(colour, [
-              pixels[i] ?? 0,
-              pixels[i + 1] ?? 0,
-              pixels[i + 2] ?? 0,
-              ((pixels[i + 3] ?? 0) / 255) * (earlier.opacity ?? 1),
-            ]);
-            return;
-          }
-          if ((earlier.type !== 'rect' && earlier.type !== 'path') || earlier.fill === undefined)
-            return;
-          const row = rows[n];
-          const covers =
-            earlier.type === 'rect'
-              ? rectCovers(earlier, [x, y])
-              : row !== undefined && rowCovers(row, earlier.fillRule ?? 'nonzero', x);
-          if (!covers) return;
-          const [r, g, b, a] = paintAt(earlier.fill, [x, y]);
-          colour = over(colour, [r, g, b, a * (earlier.opacity ?? 1)]);
+    // Nothing beneath: every point is the page's own colour, read once.
+    if (beneath.length === 0) readable = contrast(ink, luminance(pageColour)) >= 3;
+    else
+      for (const y of samples(box.top, box.bottom)) {
+        work += xs.length * beneath.length;
+        if (work > CONTRAST_WORK_LIMIT) break;
+        const rows = beneath.map(({ earlier, at }) => {
+          if (earlier.type !== 'path') return undefined;
+          work += (edges[at] as Edge[]).length;
+          return work > CONTRAST_WORK_LIMIT ? undefined : rowOf(edges[at] as Edge[], y);
         });
-        if (
-          last === undefined ||
-          colour[0] !== last[0] ||
-          colour[1] !== last[1] ||
-          colour[2] !== last[2]
-        ) {
-          last = colour;
-          lastLuminance = luminance(colour);
+        if (work > CONTRAST_WORK_LIMIT) break;
+        for (const x of xs) {
+          let colour = pageColour;
+          beneath.forEach(({ earlier }, n) => {
+            if (earlier.type === 'image') {
+              // The image's pixel at this point, as it is drawn there: stretched to its box, its corners rounded.
+              const image = view.images?.[earlier.image];
+              const pixels = decoded.get(earlier.image);
+              if (!image || !pixels || !rectCovers(earlier, [x, y])) return;
+              const px = Math.min(
+                image.width - 1,
+                Math.max(0, Math.floor(((x - earlier.x) / earlier.width) * image.width)),
+              );
+              const py = Math.min(
+                image.height - 1,
+                Math.max(0, Math.floor(((y - earlier.y) / earlier.height) * image.height)),
+              );
+              const i = (py * image.width + px) * 4;
+              colour = over(colour, [
+                pixels[i] ?? 0,
+                pixels[i + 1] ?? 0,
+                pixels[i + 2] ?? 0,
+                ((pixels[i + 3] ?? 0) / 255) * (earlier.opacity ?? 1),
+              ]);
+              return;
+            }
+            if ((earlier.type !== 'rect' && earlier.type !== 'path') || earlier.fill === undefined)
+              return;
+            const row = rows[n];
+            const covers =
+              earlier.type === 'rect'
+                ? rectCovers(earlier, [x, y])
+                : row !== undefined && rowCovers(row, earlier.fillRule ?? 'nonzero', x);
+            if (!covers) return;
+            const [r, g, b, a] = paintAt(earlier.fill, [x, y]);
+            colour = over(colour, [r, g, b, a * (earlier.opacity ?? 1)]);
+          });
+          if (
+            last === undefined ||
+            colour[0] !== last[0] ||
+            colour[1] !== last[1] ||
+            colour[2] !== last[2]
+          ) {
+            last = colour;
+            lastLuminance = luminance(colour);
+          }
+          if (contrast(ink, lastLuminance) < 3) {
+            readable = false;
+            break;
+          }
         }
-        if (contrast(ink, lastLuminance) < 3) {
-          readable = false;
-          break;
-        }
+        if (!readable) break;
       }
-      if (!readable) break;
-    }
     if (work > CONTRAST_WORK_LIMIT) hidden('it is too complex to check what lies beneath it');
     else if (!readable) hidden('its colour has less than 3:1 contrast with what lies beneath it');
   });

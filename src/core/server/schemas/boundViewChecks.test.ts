@@ -13,7 +13,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { zlibSync } from 'fflate';
-import { boundViewResultOf, checkBoundView, writtenValue } from './boundViewChecks.js';
+import {
+  boundViewResultOf,
+  checkBoundView,
+  KEY_FACTS_WORK_LIMIT,
+  writtenValue,
+} from './boundViewChecks.js';
 import { BtpBoundViewSchema, type BTPBoundView } from './boundViewSchema.js';
 
 const issuedAt = '2026-11-25T03:00:00.000Z';
@@ -91,6 +96,55 @@ describe('a BoundView that shows every key fact, in full, unhidden', () => {
 });
 
 describe('key facts', () => {
+  /** An invoice of `count` lines, each an amount of its own: two key facts a line. */
+  const lines = (count: number) => ({
+    ...invoice,
+    lineItems: {
+      ...invoice.lineItems,
+      rows: Array.from({ length: count }, (_, at) => ({ Item: `Line ${at}`, Amount: 100 + at })),
+    },
+  });
+  const tall = { page: { width: 600, height: 40000 } };
+
+  it('checks a long invoice whose every line is shown, well within its work budget', () => {
+    expect(KEY_FACTS_WORK_LIMIT).toBe(500_000);
+    const rows = Array.from({ length: 1000 }, (_, at) => [
+      { ...text(`lineItems.rows.${at}.Item`), y: 30 + 20 * at },
+      {
+        ...text(`lineItems.rows.${at}.Amount`),
+        x: 300,
+        y: 30 + 20 * at,
+        bind: { field: `lineItems.rows.${at}.Amount`, format: money },
+      },
+    ]);
+    const document = { ...lines(1000), totalAmount: { amount: 100, currency: 'AUD' } };
+    const [id, issued] = facts();
+    expect(
+      check([{ ...id, x: 10, y: 20030 }, { ...issued, y: 20050 }, ...rows.flat()], document, tall),
+    ).toEqual({
+      show: true,
+    });
+  });
+
+  it('fails a BoundView too costly to match to its key facts, quickly: a format of its own for every text', () => {
+    // 20,000 key facts, each tried in 5,000 formats: 100,000,000 steps without the budget.
+    const texts = Array.from({ length: 5000 }, (_, at) => ({
+      ...text(`lineItems.rows.${at}.Amount`),
+      y: 30 + 7 * at,
+      bind: {
+        field: `lineItems.rows.${at}.Amount`,
+        format: { money: { group: ',', decimal: '.', prefix: `P${at}` } },
+      },
+    }));
+    const started = performance.now();
+    const result = check(texts, lines(10000), tall);
+    expect(result.show ? [] : result.problems).toContainEqual({
+      check: 'keyFacts',
+      message: 'it is too complex to check its key facts',
+    });
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it('fails when one the document carries is not bound', () => {
     expect(failed(check(facts().slice(1)))).toEqual([
       { check: 'keyFacts', field: 'id', element: undefined },

@@ -9,7 +9,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 A long invoice keeps its BoundView. Its limits are raised so that a document
 of several hundred lines fits: 5,000 text elements over about 30 A4 pages,
 where 1,000 stopped a typical design at 50 to 150 lines. The receiver's
-checks are made faster to match, with the same results. `BTPS_FIELD_LIMITS`
+checks are made faster to match, with the same results, and the key facts
+check gets a work budget, as the contrast check has. `BTPS_FIELD_LIMITS`
 can now be imported, so a platform checks against the protocol's own
 numbers. Everything else is as in rc.3.7 below.
 
@@ -34,7 +35,8 @@ numbers. Everything else is as in rc.3.7 below.
   instead of trying every text for every fact; what lies over or under a
   fact is found among the elements near it on the page, not among every
   element; and the contrast check reads each colour once and works out a
-  colour's luminance once for a run of points on it. Every result and
+  colour's luminance once for a run of points on it, and once for a fact
+  with nothing beneath it. Every result and
   problem is as before (checked against the old code on the vectors and on
   thousands of altered BoundViews). Measured with `bench/boundView.bench.ts`
   (a multi-page invoice: a sheet per page, a heading band of labels, five
@@ -46,6 +48,20 @@ numbers. Everything else is as in rc.3.7 below.
 
 ### Added
 
+- **A work budget for the key facts check** (`KEY_FACTS_WORK_LIMIT`,
+  500,000, from `@btps/sdk/server` and `@btps/sdk/boundview`, beside
+  `CONTRAST_WORK_LIMIT`). The check counts its work: each key fact written
+  in each format its kind is drawn in, and each character a text that writes
+  it shows. A BoundView that would need more fails the check with
+  `{ check: 'keyFacts', message: 'it is too complex to check its key facts' }`:
+  it is not shown, and the document is accepted, as for any BoundView that
+  fails a check. A crafted BoundView, a money format of its own for each of
+  5,000 texts over a document of 10,000 lines (20,000 key facts), cost a
+  receiver 57 s at rc.3.7's caps (100,000,000 steps at the new ones); it now
+  stops at the budget, in about 0.5 s on the bench. The long invoice above
+  needs about 42,000, under a tenth of it. Under the budget every result is
+  as before.
+
 - **`BTPS_FIELD_LIMITS` from `@btps/sdk` and `@btps/sdk/boundview`.** The
   protocol's field limits, read-only (`as const`), the same object from
   both, so a platform checks a document or a BoundView against the numbers
@@ -53,7 +69,7 @@ numbers. Everything else is as in rc.3.7 below.
   for a browser or a web worker: the limits are plain numbers and bring no
   server code with them. (`@btps/sdk/server` has exported them all along.)
 - `bench/boundView.bench.ts`: what a receiver spends on a long invoice's
-  BoundView, at rc.3.7's caps and at rc.3.8's.
+  BoundView, at rc.3.7's caps and at rc.3.8's, and on one crafted to cost.
 
 ## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
 
