@@ -162,7 +162,7 @@ Every one of these refusals reaches the sender as itself, `BTP_ERROR_VALIDATION`
 
 ### Renewing a trust
 
-Since 1.2.0-rc.3.8. A requester can end a trust on its own side: its provider then refuses its sends on it. The receiver's provider is not told, and still holds the trust as active, so it refuses a new trust request between the pair as already active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`, read on the wire as `BTP_ERROR_TRUST_NOT_ALLOWED`). That refusal stays: it is what stops a sender asking again and again. To ask for the trust again, the requester names the trust it ended, by the `id` of the trust request it came from, in `renews` on its new request:
+Since 1.2. A requester can end a trust on its own side: its provider then refuses its sends on it. The receiver's provider is not told, and still holds the trust as active, so it refuses a new trust request between the pair as already active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`, read on the wire as `BTP_ERROR_TRUST_NOT_ALLOWED`). That refusal stays: it is what stops a sender asking again and again. To ask for the trust again, the requester names the trust it ended, by the `id` of the trust request it came from, in `renews` on its new request:
 
 ```json sketch
 {
@@ -182,7 +182,7 @@ The rules:
 - `renews` is on a `TRUST_REQ` only, in a `1.2.0` artifact, never with `change`, and at most 100 characters (`BTPS_FIELD_LIMITS.trustRequest.renews`). A `1.2.0` request carries `permissions`, so a renewal does too.
 - A renewal is a whole new request. It asks for the permissions it wants, and its receiver answers it afresh. Nothing carries over from the ended trust: no permissions, no grants, no expiry.
 - A server MUST refuse a `TRUST_REQ` without `renews` (and without `change`) while its record of the trust is active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`).
-- A server MUST take a `TRUST_REQ` with `renews` only when its record of the trust is active **and** keeps that same `requestId`. Every other rule still applies: a blocked record, a `retryAfterDate` not yet passed. Otherwise it MUST refuse it (`BTP_ERROR_TRUST_NOT_ALLOWED`). A record that keeps no `requestId`, one made before 1.2.0-rc.3.8, is never renewed: that pair waits for the trust to expire.
+- A server MUST take a `TRUST_REQ` with `renews` only when its record of the trust is active **and** keeps that same `requestId`. Every other rule still applies: a blocked record, a `retryAfterDate` not yet passed. Otherwise it MUST refuse it (`BTP_ERROR_TRUST_NOT_ALLOWED`). A record that keeps no `requestId`, one made before `requestId` existed, is never renewed: that pair waits for the trust to expire.
 - The receiving provider MUST record a renewal it takes as a new pending request under the new request's `id` (its `requestId`), and show it to its user to answer like any other. A repeat naming the old id then no longer matches, and is refused: a renewal works once per trust.
 - Every provider MUST write `requestId`, the trust request document's `id`, on every trust it records (see [Trust Record](../trustRecord.md)).
 

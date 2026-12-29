@@ -42,7 +42,7 @@ document, and each lost something.
 We wanted both: the sender's design, and a page the receiver can trust.
 
 :::note Templates by reference
-The earlier 1.2 release candidates had templates by reference: a template
+Earlier drafts of 1.2 had templates by reference: a template
 named by its address and hash, fetched from that address. They did not
 guarantee that the receiver saw what the sender saw. BoundView was built to
 replace them.

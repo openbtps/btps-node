@@ -38,7 +38,7 @@ Trust records are the core data structures that maintain the state and history o
          |----------------------------------------------------->|
 ```
 
-The receiver's server refuses a trust request while trust between the pair is already active, blocked, or before its `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes two kinds of request: a change, one at a time (see Permissions, below), and, since 1.2.0-rc.3.8, a renewal of a trust the requester ended, which names it by its `requestId` and is taken once (see [Renewing a trust](#renewing-a-trust)).
+The receiver's server refuses a trust request while trust between the pair is already active, blocked, or before its `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes two kinds of request: a change, one at a time (see Permissions, below), and a renewal of a trust the requester ended, which names it by its `requestId` and is taken once (see [Renewing a trust](#renewing-a-trust)).
 
 ## Trust Record Structure
 
@@ -118,7 +118,7 @@ The computed trust ID enforces **explicit, directional trust relationships**. Th
 - `expiresAt`: Trust expiration date (optional, ISO format)
 - `retryAfterDate`: Date when retry is allowed for rejected/revoked trusts (optional)
 - `metadata`: The platform's own data (optional)
-- `requestId`: Since 1.2.0-rc.3.8, the `id` of the trust request document the trust came from. A provider MUST write it on every trust it records, on both sides: the requester when it sends the request, the receiver when it records it. A renewal names a trust by it. It is optional only for records made before it existed, and such a trust cannot be renewed
+- `requestId`: Since 1.2, the `id` of the trust request document the trust came from. A provider MUST write it on every trust it records, on both sides: the requester when it sends the request, the receiver when it records it. A renewal names a trust by it. It is optional only for records made before it existed, and such a trust cannot be renewed
 
 **Cryptographic Information:**
 
@@ -146,7 +146,7 @@ The computed trust ID enforces **explicit, directional trust relationships**. Th
 - **Accepted:** save the record `trustPermissionsFromResponse` returns, which has no `pendingChange`. The new grant replaces the old one.
 - **Rejected:** keep the current permissions and remove `pendingChange`, so the trust runs on its old grant.
 
-**A change is the one trust request an active trust takes, one at a time.** A `TRUST_REQ` with `change: true` is taken only while the receiver's record of that trust, from that sender, is active; a 1.1 trust without `permissions` takes one too, to move to permissions. Any other trust request on an active trust is refused, as is a change to a trust that is not active (none, pending, blocked, rejected, expired, or before its `retryAfterDate`). The receiving platform saves a change it takes as `pendingChange` on its own record until its user answers, and a second change is refused until then. All of these read "not allowed" on the wire.
+**A change is taken on an active trust, one at a time.** A `TRUST_REQ` with `change: true` is taken only while the receiver's record of that trust, from that sender, is active; a 1.1 trust without `permissions` takes one too, to move to permissions. Any other trust request on an active trust is refused, except a renewal naming the trust's `requestId` ([Renewing a trust](#renewing-a-trust)), as is a change to a trust that is not active (none, pending, blocked, rejected, expired, or before its `retryAfterDate`). The receiving platform saves a change it takes as `pendingChange` on its own record until its user answers, and a second change is refused until then. All of these read "not allowed" on the wire.
 
 ---
 
@@ -170,7 +170,7 @@ pending → accepted    (Trust approved)
 pending → rejected    (Trust denied)
 pending → blocked     (Sender blocked)
 accepted → revoked    (Trust terminated)
-accepted → pending    (A renewal naming the trust's requestId, since 1.2.0-rc.3.8)
+accepted → pending    (A renewal naming the trust's requestId, since 1.2)
 rejected → pending    (New request after retry period)
 revoked  → pending    (New request after retry period)
 ```
@@ -178,13 +178,13 @@ revoked  → pending    (New request after retry period)
 **Important Rules:**
 
 - Only one trust record can exist per sender-receiver pair
-- A new trust request is refused while trust is active, blocked, or before `retryAfterDate`; after a rejection or revocation it is allowed once that date has passed. Since 1.2.0-rc.3.8, a renewal naming the active trust's `requestId` is the one exception, taken once (below)
+- A new trust request is refused while trust is active, blocked, or before `retryAfterDate`; after a rejection or revocation it is allowed once that date has passed. Since 1.2, an active trust takes a change, one at a time (above), and a renewal naming its `requestId`, taken once (below)
 - Trust decisions are final until manually changed by the receiver
 - Blocked senders cannot send new trust requests
 
 ### Renewing a trust
 
-Since 1.2.0-rc.3.8. A requester can end a trust on its own side, and its provider then refuses its sends on it. The receiver's provider is not told: it still holds the trust as active, and refuses a new request as already active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`). That refusal stays, because it stops a sender asking again and again. To ask again, the requester names the trust it ended in `renews` on its new request: the trust's `requestId`.
+Since 1.2. A requester can end a trust on its own side, and its provider then refuses its sends on it. The receiver's provider is not told: it still holds the trust as active, and refuses a new request as already active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`). That refusal stays, because it stops a sender asking again and again. To ask again, the requester names the trust it ended in `renews` on its new request: the trust's `requestId`.
 
 ```mermaid
 sequenceDiagram

@@ -25,7 +25,7 @@ BTPS servers receive two main types of artifacts:
 - **Purpose**: Document delivery (invoices, messages, etc.)
 - **Examples**: Trust requests and responses, documents, lifecycle events and, since 1.2, details refresh artifacts
 - **Response**: The server answers the sender itself: success once every handler has returned, an error if one throws, so the sender knows to send again
-- **Signature**: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult, arrival?: BTPArrivalFacts) => void | Promise<void>`. Since 1.2, `boundView` says whether a readable document's BoundView may be shown, and, since 1.2.0-rc.3.8, `arrival.renewsActiveTrust` that a trust request renews a trust you hold as active (see [A renewal](#a-renewal))
+- **Signature**: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult, arrival?: BTPArrivalFacts) => void | Promise<void>`. Since 1.2, `boundView` says whether a readable document's BoundView may be shown, and `arrival.renewsActiveTrust` that a trust request renews a trust you hold as active (see [A renewal](#a-renewal))
 
 ## Adding Event Handlers to Your Server
 
@@ -88,7 +88,7 @@ server.onIncomingArtifact('Transporter', async (artifact, boundView, arrival) =>
   // Process different message types
   switch (artifact.type) {
     case 'TRUST_REQ':
-      // Since 1.2.0-rc.3.8: arrival?.renewsActiveTrust is a renewal, recorded as a new pending request
+      // Since 1.2: arrival?.renewsActiveTrust is a renewal, recorded as a new pending request
       await handleTrustRequest(artifact);
       break;
 
@@ -221,7 +221,7 @@ async function handleDocument(artifact: any, boundView?: BTPBoundViewResult) {
 
 ### A renewal
 
-Since 1.2.0-rc.3.8. A requester that ended a trust on its own side asks for it again by naming it: `renews` on its new `TRUST_REQ`, the request id of the ended trust (see [Renewing a trust](../../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The server takes it only when your record of the trust is active and keeps that `requestId`, and hands it to your handler with `arrival.renewsActiveTrust: true`. The server writes no record. Your handler MUST record it as a new pending request under the new request's id, and show it to your user to answer like any other request: nothing carries over from the ended trust.
+Since 1.2. A requester that ended a trust on its own side asks for it again by naming it: `renews` on its new `TRUST_REQ`, the request id of the ended trust (see [Renewing a trust](../../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The server takes it only when your record of the trust is active and keeps that `requestId`, and hands it to your handler with `arrival.renewsActiveTrust: true`. The server writes no record. Your handler MUST record it as a new pending request under the new request's id, and show it to your user to answer like any other request: nothing carries over from the ended trust.
 
 ```ts
 server.onIncomingArtifact('Transporter', async (artifact, _boundView, arrival) => {

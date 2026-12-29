@@ -235,7 +235,7 @@ A trust request with permissions, sent from Alice's phone through her provider: 
 - `signature`: Cryptographic signature for authenticity
 - `encryption`: Encryption details (null for unencrypted messages)
 - `delegation`: Artifacts that was delegated for agents
-- Since 1.2, on the envelope where they apply: `documentType`, `permissions`, `entityType`, `given`, `change`, `granted`, `details`, `syncOf` (see [Transporter Artifact](./transporter-artifact.md))
+- Since 1.2, on the envelope where they apply: `documentType`, `permissions`, `entityType`, `given`, `change`, `renews`, `granted`, `details`, `syncOf` (see [Transporter Artifact](./transporter-artifact.md))
 
 ---
 

@@ -201,9 +201,9 @@ sequenceDiagram
 4. **Cryptographic Signing**: BTPS artifact, including any ciphertext, signed with the sender's private key
 5. **Transmission**: BTPS artifact sent to receiver's BTPS server; the sender keeps a `pending` record of its request
 6. **Server Checks**: Receiver's server checks size, version, the sender's signature and the time window
-7. **Trust Check**: A request is refused while trust is already active, blocked, or before `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes a change (`change: true`), one at a time. Since 1.2.0-rc.3.8, it also takes a renewal: a request whose `renews` names the trust's `requestId`, once, after its requester ended the trust on its own side ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust))
+7. **Trust Check**: A request is refused while trust is already active, blocked, or before `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes a change (`change: true`), one at a time. It also takes a renewal: a request whose `renews` names the trust's `requestId`, once, after its requester ended the trust on its own side ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust))
 8. **Decryption**: Receiver decrypts the document with its own private key, if it was encrypted
-9. **Trust Record Creation**: Receiver creates trust record with `pending` status and, since 1.2.0-rc.3.8, `requestId`, the request's `id` (a renewal too, under its new id)
+9. **Trust Record Creation**: Receiver creates trust record with `pending` status and, since 1.2, `requestId`, the request's `id` (a renewal too, under its new id)
 10. **Anti-Spam Protection**: `retryAfterDate` set (recommended: 24 hours)
 11. **Decision Process**: Receiver reviews trust request document and makes decision
 12. **Response Creation**: Receiver creates trust response document
@@ -302,9 +302,16 @@ graph TD
 ```mermaid
 graph TD
     A[Identity Verified] --> T{Artifact type}
-    T -->|TRUST_REQ| R1{Trust active, blocked, or before retryAfterDate?}
-    R1 -->|Yes| H[Reject - TRUST_NOT_ALLOWED]
-    R1 -->|No| G[Trust Verified]
+    T -->|TRUST_REQ| R1{Trust active?}
+    R1 -->|Yes| R2{"Since 1.2: a change with none pending, or a renewal naming its requestId?"}
+    R2 -->|A change| G[Trust Verified]
+    R2 -->|A renewal| R3
+    R2 -->|No| H[Reject - TRUST_NOT_ALLOWED]
+    R1 -->|No| R4{A change or a renewal?}
+    R4 -->|Yes| H
+    R4 -->|No| R3{Blocked, or before retryAfterDate?}
+    R3 -->|Yes| H
+    R3 -->|No| G
     T -->|TRUST_RES| S1{Requester holds a pending record for this pair?}
     S1 -->|No| H
     S1 -->|Yes| G
@@ -351,6 +358,8 @@ graph TD
 ```
 
 The rules are the same at every provider: the sender's SDK checks a document before encrypting it, and the receiver's after decrypting it.
+
+An active trust refuses a bare trust request: that refusal is the shield against repeated asking. It takes a change while none is pending, and a renewal whose `renews` names the trust's `requestId`, which then still meets the blocked and `retryAfterDate` checks. The provider records a renewal it takes as a new pending request under the new request's id, so it works once ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust)).
 
 On the wire, a trust refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`, except an expired trust (`BTP_ERROR_TRUST_EXPIRED`) and a privacy-type mismatch (`BTP_ERROR_PRIVACY_TYPE`). The server keeps the precise reason for its own logs.
 
