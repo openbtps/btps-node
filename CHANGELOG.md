@@ -158,6 +158,19 @@ names itself in its answer.
   (receipt cases) and cases for the token's shape and place, signer names and
   emails, and email and account signers' statements with and without a name.
 
+- **`isKnownArtifact`, a `JsonTrustStore` option.** `JsonTrustStore` takes an
+  optional callback, `(query: BTPKnownArtifactQuery) => boolean |
+  Promise<boolean>`, and answers `isKnownArtifact` with it, from wherever the
+  platform keeps the artifacts it sent and received. The store keeps trust
+  records, not artifacts, and the SDK keeps none. Without a callback it knows
+  of none, as before, so a server using it accepts no `BTPS_EVENT` and no
+  `DETAILS_RES`; a callback that throws, rejects or answers anything but
+  `true` gives `false`. It is the store's answer, not middleware's: the server
+  asks it inside its trust check, and middleware can only refuse. A subclass
+  that overrides `isKnownArtifact` works as before. New types from
+  `@btps/sdk/trust`: `JsonTrustStoreOptions` (`StorageStoreOptions` with
+  `isKnownArtifact`) and `BTPKnownArtifactQuery` (`{ artifactId, from, to }`).
+
 ### Changed
 
 - **A device's own provider does not send on an ended trust.** `BtpsServer`

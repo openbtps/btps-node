@@ -1718,11 +1718,11 @@ const filtered = await store.getAll('receiver-id');
 await store.isKnownArtifact({ artifactId, from, to });
 ```
 
-Answer whether an artifact with this id passed between these two identities, in either direction. The server asks this for every `BTPS_EVENT`, using the event's `relatesTo`, and refuses the event unless the answer is `true` (`BTP_ERROR_EVENT_UNRELATED` in the server's context, `BTP_ERROR_TRUST_NOT_ALLOWED` on the wire). Only the platform knows which artifacts it delivered, so every trust store must implement it. A store that always answers `false` accepts no events (see [Lifecycle Event](../protocol/specifications/transporter-artifact.md#4-lifecycle-event-btps_event)). Since 1.2, the server asks it the same for every `DETAILS_RES`, using the response's `relatesTo` with `from` and `to` as the request's, and refuses with `BTP_ERROR_PERMISSION` a response to a request it does not know (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)).
+Answer whether an artifact with this id passed between these two identities, in either direction. The server asks this for every `BTPS_EVENT`, using the event's `relatesTo`, and refuses the event unless the answer is `true` (`BTP_ERROR_EVENT_UNRELATED` in the server's context, `BTP_ERROR_TRUST_NOT_ALLOWED` on the wire). Only the platform knows which artifacts it delivered, so every trust store must implement it. A store that always answers `false` accepts no events (see [Lifecycle Event](../protocol/specifications/transporter-artifact.md#4-lifecycle-event-btps_event)). Since 1.2, the server asks it the same for every `DETAILS_RES`, using the response's `relatesTo` with `from` and `to` as the request's, and refuses with `BTP_ERROR_PERMISSION` a response to a request it does not know (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)). Since 1.2, `JsonTrustStore` answers with a callback it is given (see [JsonTrustStore.isKnownArtifact](#isknownartifact-1)).
 
-- **artifactId**: `string` – the event's `relatesTo`: the `id` of the `BTPS_DOC` artifact that delivered the invoice
-- **from**: `string` – the event's sender
-- **to**: `string` – the event's receiver
+- **artifactId**: `string` – for a `BTPS_EVENT`, the event's `relatesTo`: the `id` of the `BTPS_DOC` artifact that delivered the invoice. Since 1.2, for a `DETAILS_RES`, the response's `relatesTo`: the `id` of the `DETAILS_REQ` it answers
+- **from**: `string` – for a `BTPS_EVENT`, the event's sender. Since 1.2, for a `DETAILS_RES`, the request's sender (the response's receiver)
+- **to**: `string` – for a `BTPS_EVENT`, the event's receiver. Since 1.2, for a `DETAILS_RES`, the request's receiver (the response's sender)
 - **Returns**: `Promise<boolean>`
 
 **Example:**
@@ -1765,15 +1765,19 @@ import { JsonTrustStore } from '@btps/sdk/trust';
 ### constructor
 
 ```ts
-new JsonTrustStore(options: StorageStoreOptions)
+new JsonTrustStore(options: JsonTrustStoreOptions)
 ```
 
-- **options**: [StorageStoreOptions](./typesAndInterfaces.md#storagestoreoptions) – Trust store configuration
+- **options**: [JsonTrustStoreOptions](./typesAndInterfaces.md#jsontruststoreoptions) – Trust store configuration: [StorageStoreOptions](./typesAndInterfaces.md#storagestoreoptions) and, since 1.2, an optional `isKnownArtifact` callback (see [isKnownArtifact](#isknownartifact-1) below)
 
 **Example:**
 
 ```js
-const trustStore = new JsonTrustStore({ connection: './trust.json' });
+const trustStore = new JsonTrustStore({
+  connection: './trust.json',
+  // Since 1.2: from wherever your platform keeps the artifacts it sent and received
+  isKnownArtifact: ({ artifactId, from, to }) => myArtifacts.isBetween(artifactId, from, to),
+});
 ```
 
 ### getById
@@ -1870,9 +1874,16 @@ const filtered = await trustStore.getAll('receiver-id');
 await trustStore.isKnownArtifact({ artifactId, from, to });
 ```
 
-Always `false`: this store keeps trust records, not artifacts, so a server using it as is accepts no `BTPS_EVENT`. To accept events, extend it and answer from wherever your platform keeps the artifacts it delivered (see [AbstractTrustStore.isKnownArtifact](#isknownartifact)).
+This store keeps trust records, not artifacts. Since 1.2 it answers with the `isKnownArtifact` callback in its options ([JsonTrustStoreOptions](./typesAndInterfaces.md#jsontruststoreoptions)), asked exactly the query ([BTPKnownArtifactQuery](./typesAndInterfaces.md#btpknownartifactquery)):
 
-**Example:**
+- **Without a callback** it knows of none: a server using it accepts no `BTPS_EVENT` and no `DETAILS_RES`.
+- **A callback that throws, rejects, or answers anything but `true`** gives `false`.
+
+The server asks this inside its trust check, so middleware cannot stand in for it. See [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows).
+
+- **Returns**: `Promise<boolean>`
+
+A platform can still extend the store and override the method instead (see [AbstractTrustStore.isKnownArtifact](#isknownartifact)):
 
 ```js
 class MyTrustStore extends JsonTrustStore {

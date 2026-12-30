@@ -26,8 +26,14 @@ BTPS supports pluggable trust stores, allowing you to use any backend (file, SQL
 
 ```js
 import { JsonTrustStore } from '@btps/sdk/trust';
-const trustStore = new JsonTrustStore({ connection: './trust.json' });
+const trustStore = new JsonTrustStore({
+  connection: './trust.json',
+  // Since 1.2: without it, the server accepts no BTPS_EVENT and no DETAILS_RES
+  isKnownArtifact: ({ artifactId, from, to }) => myArtifacts.isBetween(artifactId, from, to),
+});
 ```
+
+`JsonTrustStore` keeps trust records, not artifacts. It answers `isKnownArtifact` with the callback you give it, from wherever your platform keeps the artifacts it sent and received. A store of your own implements the method instead, as below. See [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows).
 
 ### Multi-Tenant Trust Store
 

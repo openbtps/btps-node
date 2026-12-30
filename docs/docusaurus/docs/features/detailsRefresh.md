@@ -201,7 +201,7 @@ server.on('detailsShared', ({ from, to, names, at }) =>
 
 The receiving server's refusals reach the sender as themselves, with their code, so its platform can say which detail the trust does not cover.
 
-`isKnownArtifact` is the trust store's: a platform that takes details responses records the requests it sends. `JsonTrustStore` keeps no artifacts, so a server using it as is takes no `DETAILS_RES`.
+`isKnownArtifact` is the trust store's: a platform that takes details responses records the requests it sends. `JsonTrustStore` keeps no artifacts, so a server using it takes no `DETAILS_RES` unless it is given an `isKnownArtifact` callback that answers from the requests you sent (since 1.2, see [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows)). Middleware cannot stand in for this answer: it runs around the server's trust check and can only refuse.
 
 ## Protocol and platform
 

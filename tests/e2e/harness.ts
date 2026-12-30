@@ -19,7 +19,9 @@ import path from 'path';
 import tls, { type TLSSocket } from 'tls';
 import { BtpsServer } from '../../src/server/btpsServer.js';
 import { BtpsClient } from '../../src/client/btpsClient.js';
-import JsonTrustStore from '../../src/core/trust/storage/JsonTrustStore.js';
+import JsonTrustStore, {
+  type JsonTrustStoreOptions,
+} from '../../src/core/trust/storage/JsonTrustStore.js';
 import { AbstractTrustStore } from '../../src/core/trust/storage/AbstractTrustStore.js';
 import { JsonIdentityStore } from '../../src/core/storage/JsonIdentityStore.js';
 import { computeTrustId } from '../../src/core/trust/index.js';
@@ -123,17 +125,24 @@ export const freePort = () =>
     });
   });
 
-/** A trust store that also knows which artifacts its platform exchanged, as a platform does. */
+/**
+ * A trust store that also knows which artifacts its platform exchanged, as a platform does: it answers
+ * isKnownArtifact through JsonTrustStore's own callback (Since 1.2), from what the platform remembered.
+ */
 class PlatformTrustStore extends JsonTrustStore {
-  readonly exchanged = new Map<string, BTPDetailsEnvelope>();
+  readonly exchanged: Map<string, BTPDetailsEnvelope>;
+
+  constructor(options: JsonTrustStoreOptions) {
+    const exchanged = new Map<string, BTPDetailsEnvelope>();
+    const lookup = ({ artifactId, from, to }: { artifactId: string; from: string; to: string }) =>
+      exchanged.get(`${artifactId}|${from}|${to}`) ?? exchanged.get(`${artifactId}|${to}|${from}`);
+    super({ ...options, isKnownArtifact: (query) => lookup(query) !== undefined });
+    this.exchanged = exchanged;
+  }
 
   remember(artifact: { id: string; from: string; to: string; type?: string; details?: string[] }) {
     const { id, from, to, type = '', details } = artifact;
     this.exchanged.set(`${id}|${from}|${to}`, { id, from, to, type, details });
-  }
-
-  override async isKnownArtifact(query?: { artifactId: string; from: string; to: string }) {
-    return query !== undefined && (await this.getArtifact(query)) !== undefined;
   }
 
   async getArtifact(query?: { artifactId: string; from: string; to: string }) {

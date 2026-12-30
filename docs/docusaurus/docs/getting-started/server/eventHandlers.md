@@ -115,6 +115,8 @@ await server.start();
 console.log('🚀 BTPS Server with event handlers running');
 ```
 
+A `BTPS_EVENT`, and a `DETAILS_RES`, reach your handler only when the trust store knows the artifact they name (`isKnownArtifact`). `JsonTrustStore` as constructed above knows of none, so the server refuses them all. Give it an `isKnownArtifact` callback, and remember each artifact you send and each one your handler takes (see [Which artifacts your platform knows](./dataStorageSupport.md#which-artifacts-your-platform-knows)).
+
 ### Step 2: Implement Handler Functions
 
 Create the handler functions for different artifact types:

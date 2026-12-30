@@ -677,6 +677,38 @@ interface StorageStoreOptions {
 - `connection`: Storage connection (file path, database client, etc.)
 - `entityName`: Optional entity name for multi-entity storage
 
+### JsonTrustStoreOptions
+
+Since 1.2, from `@btps/sdk/trust`. The options of [JsonTrustStore](./classApiReference.md#jsontruststore): `StorageStoreOptions` and an optional `isKnownArtifact` callback.
+
+```ts
+interface JsonTrustStoreOptions extends StorageStoreOptions {
+  isKnownArtifact?: (query: BTPKnownArtifactQuery) => boolean | Promise<boolean>;
+}
+```
+
+| Field             | Type                                                         | Required | What it says                                                                                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `connection`      | `unknown`                                                    | Yes      | The JSON file's path, as in `StorageStoreOptions`                                                                                                                                                                              |
+| `entityName`      | `string`                                                     | No       | The key the records are kept under in the file, as in `StorageStoreOptions`                                                                                                                                                    |
+| `isKnownArtifact` | `(query: BTPKnownArtifactQuery) => boolean \| Promise<boolean>` | No       | Answers the store's `isKnownArtifact` from wherever the platform keeps the artifacts it sent and received. Without it the store knows of none: a server using it accepts no `BTPS_EVENT` and no `DETAILS_RES`. One that throws, rejects or answers anything but `true` gives `false` |
+
+The callback is not written to the store's file. See [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows).
+
+### BTPKnownArtifactQuery
+
+Since 1.2, from `@btps/sdk/trust`. What `isKnownArtifact` is asked: whether an artifact with this id passed between these two identities.
+
+```ts
+type BTPKnownArtifactQuery = { artifactId: string; from: string; to: string };
+```
+
+| Field        | Type     | Required | What it says                                                                                                                         |
+| ------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `artifactId` | `string` | Yes      | The id the artifact names in `relatesTo`: for a `BTPS_EVENT`, the `BTPS_DOC` that delivered the invoice. Since 1.2, for a `DETAILS_RES`, the `DETAILS_REQ` it answers |
+| `from`       | `string` | Yes      | For a `BTPS_EVENT`, the event's sender. Since 1.2, for a `DETAILS_RES`, the request's sender (the response's receiver)              |
+| `to`         | `string` | Yes      | For a `BTPS_EVENT`, the event's receiver. Since 1.2, for a `DETAILS_RES`, the request's receiver. Answer `true` for an artifact between the two in either direction |
+
 ---
 
 ### ProcessedArtifact

@@ -105,6 +105,8 @@ describe('the JSON stores', () => {
 
     await expect(store.create(record)).rejects.toThrow(/already exists/);
     await expect(store.create({ ...record, id: 'x' } as never)).rejects.toThrow(/id/);
-    expect(await store.isKnownArtifact()).toBe(false);
+    expect(
+      await store.isKnownArtifact({ artifactId: 'a1', from: 'alice$a.test', to: 'bob$b.test' }),
+    ).toBe(false);
   });
 });

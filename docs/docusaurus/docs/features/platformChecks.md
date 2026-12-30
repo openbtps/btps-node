@@ -12,6 +12,8 @@ slug: platform-checks
 
 **Why.** The server stays the same for every platform; what a platform keeps, and how, stays its own. Each check is off until the platform adds it, with its own lookup.
 
+**`isKnownArtifact` is the store's answer, not middleware's.** The server asks it inside its trust check, for every `BTPS_EVENT` and `DETAILS_RES`. Middleware runs before and after that check and can only add a refusal, so it cannot turn the store's "no" into an acceptance. Your trust store answers from the artifacts your platform sent and received: give `JsonTrustStore` an `isKnownArtifact` callback (since 1.2), or implement the method in your own store (see [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows)). The checks below refuse, so they stay middleware.
+
 ## The flow
 
 ```mermaid
