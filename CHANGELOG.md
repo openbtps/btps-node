@@ -174,6 +174,18 @@ names itself in its answer.
   (`BTP_ERROR_COSIGNATURE_TIMESTAMP`). A platform that sends answers or
   forwards must fetch a token for each cosignature it sends of its own and
   forward the tokens it received.
+- **Decrypting carries no certificate library.** The opening check
+  (`statementTimestampProblem`, which `decryptVerify` runs) reads only a
+  timestamp token's time, straight from the token's bytes, without `pkijs`
+  and `asn1js`, and `decryptVerify` imports nothing that loads them. So an
+  app that decrypts documents does not carry them, even where its bundler
+  packs every import whether it is loaded or not (React Native's Metro, for
+  example): `@btps/sdk/crypto`, minified, is about 233 KB, where reading the
+  time through `timestampFacts` made it about 653 KB. The check, its results
+  and its errors are unchanged, and the time read is `timestampFacts`'s
+  `time`, to the millisecond. `timestampRequest`, `timestampTokenOf`,
+  `timestampFacts` and `cosignatureTimestampsProblem` still load `pkijs` and
+  `asn1js` when used. No public API changed.
 - **An agreement's signer entry** is `{ address, name?, email? }`, was
   `{ address }`.
 - **One limit for every name a person signs with**

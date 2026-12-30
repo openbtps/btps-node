@@ -16,7 +16,7 @@ import { checkDecryptedDocument, type BTPDocumentCheckOptions } from './document
 import isEmpty from 'lodash/isEmpty.js';
 import { sameIdentity } from '@core/server/schemas/helpers.js';
 import { openCosignature } from '@core/trust/cosignatures.js';
-import { statementTimestampProblem } from '@core/trust/timestamps.js';
+import { statementTimestampProblem } from '@core/trust/timestampTime.js';
 import type {
   BTPAgreementRef,
   BTPAgreementStatement,
