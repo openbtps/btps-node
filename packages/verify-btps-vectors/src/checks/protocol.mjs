@@ -355,8 +355,21 @@ export function protocolSdkChecks(sdk, set, receiverPrivateKeyPem) {
           const keyOf = async (identity, selector) =>
             c.keys.find((k) => k.identity === identity && k.selector === selector)?.publicKey;
           const problem = await named('cosignaturesProblem')(c.artifact, keyOf);
+          if (c.expect === 'accept') {
+            ensure(problem === undefined, `refused: ${problem}`);
+            // Since 1.2: and the token beside each, as the same server checks it.
+            const stamps = await named('cosignatureTimestampsProblem')(c.artifact);
+            ensure(stamps === undefined, `refused its timestamps: ${stamps}`);
+          } else ensure(problem !== undefined, `accepted; expected it refused: ${c.why}`);
+        }),
+      ),
+      // Since 1.2: the RFC 3161 token beside each cosignature, as every server checks them on receipt (BTP_ERROR_COSIGNATURE_TIMESTAMP).
+      ...(agreements.timestamps ?? []).map((c) =>
+        check(`agreements/timestamps/${c.name}`, async () => {
+          const now = c.now === undefined ? undefined : Date.parse(c.now);
+          const problem = await named('cosignatureTimestampsProblem')(c.artifact, { now });
           if (c.expect === 'accept') ensure(problem === undefined, `refused: ${problem}`);
-          else ensure(problem !== undefined, `accepted; expected it refused: ${c.why}`);
+          else ensure(problem !== undefined, `accepted; expected it refused (${c.error}): ${c.why}`);
         }),
       ),
       // Since 1.2: a cosignature opened by a recipient with its key: exactly what was signed, or refused.

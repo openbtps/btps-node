@@ -9,7 +9,7 @@ import type { BTPCryptoOptions } from '@core/crypto/types.js';
 import type { Signer } from '@core/crypto/signer-interface.js';
 import type { Decrypter } from '@core/crypto/decrypter-interface.js';
 import type { BtpsKeyResolver } from '@core/crypto/keyResolver.js';
-import type { BTPCosignature } from '@core/trust/types.js';
+import type { BTPCosignature, BTPCosignatureTimestamp } from '@core/trust/types.js';
 import type { BTPErrorException } from '@core/error/index.js';
 import type { BtpsClient } from 'client/btpsClient.js';
 import type {
@@ -141,6 +141,13 @@ export type BtpsAgentCommandOptions = BTPCryptoOptions & {
    * originator forwards. Every BTPS server checks them on receipt, as it checks any sender's.
    */
   cosignatures?: BTPCosignature[];
+  /**
+   * Since 1.2, on `event.send` only, and required with `cosignatures`: one RFC 3161 timestamp token per cosignature,
+   * by its SHA-256 (cosignatureSha256). The provider sending a cosignature of its own asks an authority for its token
+   * (`timestampRequest`, `timestampTokenOf`) before sending; an originator forwards each with its cosignature exactly
+   * as received. Every BTPS server checks them on receipt.
+   */
+  timestamps?: BTPCosignatureTimestamp[];
   /**
    * The id of the artifact the command sends, a UUID. Sending the same document again after a lost answer under
    * the same id lets the receiver keep it once. Without it, a new id. An event always travels under its own id, so

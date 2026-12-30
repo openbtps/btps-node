@@ -28,6 +28,7 @@ import {
 import {
   BtpAgreementEventSchema,
   BtpCosignatureSchema,
+  BtpCosignatureTimestampSchema,
   BtpLifecycleEventSchema,
   sha256Hex,
 } from '../btpsDocsSchema.js';
@@ -106,6 +107,11 @@ export const BtpTransporterArtifactBaseSchema = z.object({
   details: namesFrom(DETAIL_PERMISSIONS, 1).optional(),
   // Since 1.2: parties' signed statements, outside the encrypted document (core/trust/cosignatures.ts).
   cosignatures: boundedArray(BtpCosignatureSchema, BTPS_FIELD_LIMITS.agreement.signers).optional(),
+  // Since 1.2: an RFC 3161 token beside each cosignature, by its SHA-256 (core/trust/timestamps.ts).
+  timestamps: boundedArray(
+    BtpCosignatureTimestampSchema,
+    BTPS_FIELD_LIMITS.agreement.signers,
+  ).optional(),
 });
 
 type TransporterEnvelope = z.infer<typeof BtpTransporterArtifactBaseSchema>;
@@ -264,6 +270,18 @@ export const BtpTransporterArtifactSchema = BtpTransporterArtifactBaseSchema.sup
               : undefined;
       if (problem)
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ['cosignatures'] });
+    }
+    // Since 1.2: timestamps ride only beside cosignatures, in a 1.2.0 artifact. That each cosignature has its own
+    // token, and that every token holds, is checked on receipt (cosignatureTimestampsProblem), refused with
+    // BTP_ERROR_COSIGNATURE_TIMESTAMP.
+    if (data.timestamps !== undefined) {
+      const problem = isVersionBelow(data.version, '1.2.0')
+        ? 'timestamps are only in a 1.2.0 artifact'
+        : data.cosignatures === undefined
+          ? 'timestamps are only beside cosignatures'
+          : undefined;
+      if (problem)
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ['timestamps'] });
     }
     for (const [path, message] of permissionEnvelopeProblems(data)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });

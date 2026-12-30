@@ -22,6 +22,17 @@ can now be imported, so a platform checks against the protocol's own
 numbers. Everything else is as in rc.3.7 below; `@btps/boundview` is released in step
 and now needs this SDK.
 
+Once an agreement is complete, every party's evidence is the same, on any
+provider. Every cosignature now travels with an RFC 3161 timestamp token,
+which the provider sending it asks an authority for before it sends, and
+which every BTPS server checks on receipt without decrypting; the originator
+forwards each token with its cosignature as received, so every party's
+evidence bundle holds the same tokens. **An answer or forward without its
+tokens is now refused** (`BTP_ERROR_COSIGNATURE_TIMESTAMP`), an rc.3.7 one
+included. An agreement may name each signer's legal name and email, and a
+signer who signs through a guest address made from an email (an email signer)
+names itself in its answer.
+
 ### Decided
 
 - A bare trust request on an active trust stays refused
@@ -35,6 +46,13 @@ and now needs this SDK.
 - The SDK server never writes a trust record: the provider records a renewal
   as pending in its handler. (Founder, 2026-11-07.)
 - The release is 1.2.0-rc.3.8. (Founder, 2026-12-21.)
+- Once an agreement is complete, every party's evidence is identical, on any
+  provider: a timestamp token beside every cosignature is required, and an
+  email signer is shown by legal name, guest address and email. Which
+  timestamp authority to trust is not judged by BTPS: any valid authority's
+  token passes, and `trusted` stays a reported fact. Answers without tokens,
+  rc.3.7's among them, are refused: agreements are 1.2 only, and 1.2 has had
+  no final release. (Founder, 2026-12-30.)
 
 ### Added
 
@@ -85,6 +103,61 @@ and now needs this SDK.
 - `bench/boundView.bench.ts`: what a receiver spends on a long invoice's
   BoundView, at rc.3.7's caps and at rc.3.8's, and on one crafted to cost.
 
+- **`timestamps`, an RFC 3161 token beside each cosignature.** A new
+  transporter artifact field, `[{ cosignatureSha256, token }]`, 1.2.0 only,
+  allowed only beside `cosignatures`, and required with them, on an answer
+  (`accepted`, `declined`), `agreement_progress` and `agreement_complete`:
+  exactly one token per cosignature, matched by its SHA-256
+  (`cosignatureSha256`), and none for anything else. `token` is a
+  TimeStampToken in base64, at most 16,384 characters
+  (`BTPS_FIELD_LIMITS.agreement.timestampTokenChars`); at most
+  `agreement.signers` (20) tokens. The provider that sends a cosignature
+  asks its authority for the token before sending (`timestampRequest`, then
+  `timestampTokenOf` on the reply; the SDK makes no network call); the
+  originator forwards each token with its cosignature exactly as received.
+  A device sends them with `event.send`'s `options.timestamps`, beside
+  `options.cosignatures`. An artifact carrying either is stamped 1.2.0.
+- **`BTP_ERROR_COSIGNATURE_TIMESTAMP`** (400, "A cosignature's timestamp is
+  missing or invalid", the broken rule after a colon). Every BTPS server
+  checks the tokens on receipt, after the cosignatures' signatures, without
+  decrypting, and refuses the artifact when a token is missing or extra, its
+  imprint is not that cosignature's SHA-256, its signature does not verify
+  with the certificate it carries, that certificate is not a timestamp
+  authority's (RFC 3161 §2.3: its one extended key usage, timeStamping,
+  critical), or its time is later than the server's clock plus its artifact
+  time window (`maxArtifactAgeSeconds`, 300 seconds by default).
+  `decryptVerify` also refuses, with the same error, a statement it opens
+  whose token is missing or dated earlier than the statement's `signedAt`
+  less 300 seconds.
+- **`cosignatureTimestampsProblem(artifact, { now?, maxSkewSeconds? })`** and
+  **`statementTimestampProblem(cosignature, statement, timestamps, { maxSkewSeconds? })`**,
+  from `@btps/sdk/trust`: the receipt check and the opening check, for a
+  platform that runs them itself. **`BTPCosignatureTimestamp`**, the entry's type.
+- **A signer's `name` and `email` in an agreement.** Each entry of
+  `acceptance.signers` may carry `name`, the signer's legal name (plain text,
+  1 to 200 characters, the same rule as a signatory's name,
+  `BTPS_FIELD_LIMITS.signature.text`), and `email` (an RFC 5321
+  address, lower case, at most 254 characters,
+  `BTPS_FIELD_LIMITS.agreement.signerEmail`), signed by the originator with
+  the rest. A signer whose entry has an `email` is an email signer.
+- **`name` on a statement** (`BTPAgreementStatement`), the signer's own legal
+  name, by the same rules: required in an email signer's answer, accepted or
+  declined, optional for any other. The statement is encrypted, so no server
+  sees it: `agreementStatementProblem` refuses an email signer's statement
+  without it ("an email signer's statement carries its name").
+- **Evidence names its signers and keeps every token.** `buildEvidenceBundle`
+  takes `timestamps`, the tokens that travelled beside the cosignatures, and
+  keeps one for each of its cosignatures (the bundle stays
+  `btps-evidence/1`; a bundle token is base64 of at most 16,384 characters
+  too). `verifyEvidenceBundle` reports, for each statement, its entry's
+  `name` and `email`, the statement's own name (`signedName`) and, for an
+  email signer, `nameGiven`, which `complete` now requires.
+  `btps-verify-evidence` prints each signer with its entry's name and email,
+  an email signer by the name it signed with, and each token's authority.
+- **Golden vectors**: `agreements.vectors.json` gains a `timestamps` section
+  (receipt cases) and cases for the token's shape and place, signer names and
+  emails, and email and account signers' statements with and without a name.
+
 ### Changed
 
 - **A device's own provider does not send on an ended trust.** `BtpsServer`
@@ -94,6 +167,25 @@ and now needs this SDK.
   whatever the other side still holds.
 - The nest example's trust record keeps every status, `retryAfterDate`,
   `requestId` and `permissions`.
+
+- **An answer or forward without its timestamps is refused.** An artifact
+  that carries cosignatures without one valid token for each, an rc.3.7
+  answer among them, is refused on receipt
+  (`BTP_ERROR_COSIGNATURE_TIMESTAMP`). A platform that sends answers or
+  forwards must fetch a token for each cosignature it sends of its own and
+  forward the tokens it received.
+- **An agreement's signer entry** is `{ address, name?, email? }`, was
+  `{ address }`.
+- **One limit for every name a person signs with**
+  (`BTPS_FIELD_LIMITS.signature.text`, under 1.2.0): 100 → 200 characters,
+  room for a long legal name. It covers a signatory's `name` and `title`, a
+  typed `visualSignature`'s `text`, an agreement signer entry's `name` and a
+  statement's own `name`, all plain text (no control, hidden or
+  direction-changing characters), 1 to 200. Only a limit loosens, so nothing
+  valid before is refused; a receiver on rc.3.7 or earlier refuses a
+  signatory name, title or typed signature over 100 characters. The letter
+  signatory vectors test 200 (accepted) and 201 (refused, "a name is at most
+  200 characters").
 
 - **BoundView limits for long documents** (`BTPS_FIELD_LIMITS.boundView`,
   under 1.2.0): `textElements` 1,000 → 5,000, `elements` 2,000 → 10,000,

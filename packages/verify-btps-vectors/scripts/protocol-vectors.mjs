@@ -953,8 +953,8 @@ function signatoryCases(v12) {
       {
         ...strokes([...Array.from({ length: 3 }, () => stroke(512)), stroke(512)]),
         signatory: {
-          name: 'x'.repeat(100),
-          title: 'x'.repeat(100),
+          name: 'x'.repeat(200),
+          title: 'x'.repeat(200),
           visualSignature: { type: 'drawn', strokes: Array.from({ length: 4 }, () => stroke(512)) },
         },
       },
@@ -992,7 +992,7 @@ function signatoryCases(v12) {
       strokes(Array.from({ length: 5 }, () => stroke(410))),
       'at most 2048 points in all',
     ),
-    refuseLetter('letter-signatory-name-one-over', letter({ name: 'x'.repeat(101) }), 'a name is at most 100 characters'),
+    refuseLetter('letter-signatory-name-one-over', letter({ name: 'x'.repeat(201) }), 'a name is at most 200 characters'),
     refuseLetter('letter-signatory-name-with-markup', letter({ name: '<b>Jo</b>' }), 'a name is plain text'),
     refuseLetter(
       'letter-signatory-name-reads-backwards',
@@ -3298,6 +3298,11 @@ export function agreements(keys) {
   const signers = (count) =>
     Array.from({ length: count }, (_, i) => ({ address: `signer${i + 1}$party.example` }));
   const withAcceptance = (acceptance) => ({ ...agreement, acceptance });
+  // Alice's entry with more on it. An address of 254 characters, its domain in labels of at most 63, and one of 255.
+  const namedSigner = (more) =>
+    withAcceptance({ ...content.acceptance, signers: [{ address: ALICE, ...more }, { address: SAM }, { address: BANK }] });
+  const LONGEST_EMAIL = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.eeeeee`;
+  const TOO_LONG_EMAIL = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.eeeeeee`;
   const documents = [
     docCase(accept, 'agreement', agreement),
     docCase(accept, 'agreement-in-any-order', anyOrder),
@@ -3384,6 +3389,24 @@ export function agreements(keys) {
       'a letter never carries acceptance',
     ),
     refuse('agreement-under-1-1', 'BTPS_DOC', agreement, '1.1 has no agreement', under(V11)),
+    // Since 1.2: a signer's legal name and email on its entry, signed with the rest. An entry with an email is an email signer's.
+    docCase(
+      accept,
+      'agreement-naming-its-signers-and-an-email-signer',
+      withAcceptance({
+        ...content.acceptance,
+        signers: [{ address: ALICE, name: 'Alice Ng', email: 'alice@client.example' }, { address: SAM, name: 'Sam Lee' }, { address: BANK }],
+      }),
+    ),
+    docCase(accept, 'agreement-signer-name-at-its-limit', namedSigner({ name: 'N'.repeat(200) })),
+    docCase(refuse, 'agreement-signer-name-too-long', namedSigner({ name: 'N'.repeat(201) }), 'a signer name is at most 200 characters'),
+    docCase(refuse, 'agreement-signer-name-empty', namedSigner({ name: '' }), 'a signer name is at least 1 character'),
+    docCase(refuse, 'agreement-signer-name-with-markup', namedSigner({ name: '<b>Alice</b>' }), "a signer name is plain text, as a signatory's name is"),
+    docCase(accept, 'agreement-signer-email-at-its-limit', namedSigner({ email: LONGEST_EMAIL })),
+    docCase(refuse, 'agreement-signer-email-too-long', namedSigner({ email: TOO_LONG_EMAIL }), 'a signer email is at most 254 characters'),
+    docCase(refuse, 'agreement-signer-email-not-lower-case', namedSigner({ email: 'Alice@Client.example' }), 'a signer email is in lower case'),
+    docCase(refuse, 'agreement-signer-email-not-an-address', namedSigner({ email: 'alice@client' }), 'a signer email is an RFC 5321 address'),
+    docCase(refuse, 'agreement-signer-with-a-phone', namedSigner({ phone: '+61 2 0000 0000' }), 'a signer entry has an address, a name and an email, and nothing else'),
   ];
 
   // Answer and forwarding events: their statements travel outside them (cosignatures).
@@ -3497,6 +3520,13 @@ export function agreements(keys) {
     cosignedCase(refuse, 'statement-without-a-time', aliceSays('accepted', { signedAt: undefined }), 'a statement has its signedAt'),
     cosignedCase(refuse, 'statement-without-its-artifact', aliceSays('accepted', { artifactId: undefined }), 'a statement names the artifact that delivers it'),
     cosignedCase(refuse, 'padding-past-its-bucket', aliceSays('accepted'), 'padding is shorter than its bucket', '0'.repeat(PAD + 1)),
+    // Since 1.2: the signer's own legal name, which an email signer always gives.
+    cosignedCase(accept, 'accepted-with-its-own-name', aliceSays('accepted', { name: 'Alice Ng' })),
+    cosignedCase(accept, 'declined-with-its-own-name', aliceSays('declined', { name: 'Alice Ng' })),
+    cosignedCase(accept, 'own-name-at-its-limit', aliceSays('accepted', { name: 'N'.repeat(200) })),
+    cosignedCase(refuse, 'own-name-too-long', aliceSays('accepted', { name: 'N'.repeat(201) }), 'a signer name is at most 200 characters'),
+    cosignedCase(refuse, 'own-name-empty', aliceSays('accepted', { name: '' }), 'a signer name is at least 1 character'),
+    cosignedCase(refuse, 'own-name-with-a-control-character', aliceSays('accepted', { name: 'Alice\u0007Ng' }), 'a signer name is plain text'),
   ];
 
   // Envelopes: what a server reads without opening anything.
@@ -3752,6 +3782,17 @@ export function agreements(keys) {
   });
   const withEnvelope = (given, change) => ({ ...given, envelope: { ...given.envelope, ...change } });
   const samFirst = byIdentity(keys.guarantor, stated(SAM, 'accepted', at(3)));
+  // Since 1.2: an agreement whose first signer is an email signer, and one whose first signer's entry names it only.
+  const emailContent = contentOf({
+    signers: [{ address: ALICE, name: 'Alice Ng', email: 'alice@client.example' }, { address: SAM }, { address: BANK }],
+  });
+  const emailAgreement = signed(emailContent);
+  const emailSigner = (decision, name) =>
+    byIdentity(keys.signer, { ...stated(ALICE, decision, at(2), undefined, refOf(emailContent)), ...(name && { name }) });
+  const namedContent = contentOf({ signers: [{ address: ALICE, name: 'Alice Ng' }, { address: SAM }, { address: BANK }] });
+  const namedAgreement = signed(namedContent);
+  const namedAccountSigner = (name) =>
+    byIdentity(keys.signer, { ...stated(ALICE, 'accepted', at(2), undefined, refOf(namedContent)), ...(name && { name }) });
   const statements = [
     rule('first-signer-accepts', answerFrom(alice), agreement, [], 'accept'),
     rule('second-signer-names-the-first', answerFrom(sam), agreement, [alice], 'accept'),
@@ -3838,6 +3879,27 @@ export function agreements(keys) {
       'refuse',
       'a declined ends a sequential agreement',
     ),
+    // Since 1.2: an email signer (its entry has an email) names itself in its answer, accepted or declined; anyone else may.
+    rule('email-signer-accepts-with-its-name', answerFrom(emailSigner('accepted', 'Alice Ng')), emailAgreement, [], 'accept'),
+    rule('email-signer-declines-with-its-name', answerFrom(emailSigner('declined', 'Alice Ng')), emailAgreement, [], 'accept'),
+    rule(
+      'email-signer-accepts-without-its-name',
+      answerFrom(emailSigner('accepted')),
+      emailAgreement,
+      [],
+      'refuse',
+      "an email signer's statement carries its name",
+    ),
+    rule(
+      'email-signer-declines-without-its-name',
+      answerFrom(emailSigner('declined')),
+      emailAgreement,
+      [],
+      'refuse',
+      "an email signer's statement carries its name",
+    ),
+    rule('account-signer-with-a-name', answerFrom(namedAccountSigner('Alice Ng')), namedAgreement, [], 'accept'),
+    rule('account-signer-without-a-name', answerFrom(namedAccountSigner()), namedAgreement, [], 'accept'),
     rule(
       'event-names-another-agreement',
       (() => {
@@ -4011,17 +4073,17 @@ export function withKeyFacts(c) {
 }
 
 /**
- * BTPS 1.2: RFC 3161 timestamp cases for the agreement vectors, made from the
- * complete sequential bundle in `set`. A test authority, made here with
- * pkijs, issues real tokens: a root CA, and the authority's certificate it
- * issues, for time stamping only. Each case gives `options`, the roots the
- * reader trusts.
+ * BTPS 1.2: a test RFC 3161 authority, made here with pkijs at generation: a
+ * root CA, the authority's certificate it issues, for time stamping only, and
+ * a TLS server's certificate under the same root, which is not. `tokenOver`
+ * gives a TimeStampToken, base64, over a SHA-256 (lowercase hex), as an
+ * authority's reply carries it: by the authority, or by `signer: 'server'`, at
+ * `genTime`.
  */
-export async function agreementTimestamps(set) {
+export async function testAuthority() {
   const asn1js = await import('asn1js');
   const pkijs = await import('pkijs');
   const { subtle } = globalThis.crypto;
-  const GEN_TIME = new Date('2026-11-02T00:05:00.000Z');
   const SHA256 = '2.16.840.1.101.3.4.2.1';
   const TST_INFO = '1.2.840.113549.1.9.16.1.4';
   const keyPair = () =>
@@ -4077,9 +4139,13 @@ export async function agreementTimestamps(set) {
   const serverCertificate = await certify(server, ca, 8, [
     extension('2.5.29.37', new pkijs.ExtKeyUsage({ keyPurposes: ['1.3.6.1.5.5.7.3.1'] })),
   ]);
+  const signers = {
+    authority: { certificate, keys: tsa.keys },
+    server: { certificate: serverCertificate, keys: server.keys },
+  };
 
-  // A TimeStampToken over `sha256Hex`, base64, as an authority's reply carries it.
-  const tokenOver = async (sha256Hex, signer = { certificate, keys: tsa.keys }) => {
+  const tokenOver = async (sha256Hex, { signer = 'authority', genTime } = {}) => {
+    const by = signers[signer];
     const eContent = new pkijs.TSTInfo({
       version: 1,
       policy: '1.3.6.1.4.1.99999.1',
@@ -4088,7 +4154,7 @@ export async function agreementTimestamps(set) {
         hashedMessage: new asn1js.OctetString({ valueHex: Buffer.from(sha256Hex, 'hex') }),
       }),
       serialNumber: new asn1js.Integer({ value: 1 }),
-      genTime: GEN_TIME,
+      genTime,
     })
       .toSchema()
       .toBER();
@@ -4102,8 +4168,8 @@ export async function agreementTimestamps(set) {
         new pkijs.SignerInfo({
           version: 1,
           sid: new pkijs.IssuerAndSerialNumber({
-            issuer: signer.certificate.issuer,
-            serialNumber: signer.certificate.serialNumber,
+            issuer: by.certificate.issuer,
+            serialNumber: by.certificate.serialNumber,
           }),
           signedAttrs: new pkijs.SignedAndUnsignedAttributes({
             type: 0,
@@ -4122,21 +4188,33 @@ export async function agreementTimestamps(set) {
           }),
         }),
       ],
-      certificates: [signer.certificate],
+      certificates: [by.certificate],
     });
-    await signedData.sign(signer.keys.privateKey, 0, 'SHA-256');
+    await signedData.sign(by.keys.privateKey, 0, 'SHA-256');
     const token = new pkijs.ContentInfo({
       contentType: '1.2.840.113549.1.7.2',
       content: signedData.toSchema(true),
     });
     return Buffer.from(token.toSchema().toBER()).toString('base64');
   };
+  return { rootPem: pemOf(root), tokenOver };
+}
 
+/** A cosignature's SHA-256: its RFC 8785 form, signature included, without a device's delegated artifact. */
+const cosignatureHashOf = (cosignature) =>
+  hashOf(Object.fromEntries(Object.entries(cosignature).filter(([k]) => k !== 'delegatedArtifact')));
+
+/**
+ * BTPS 1.2: RFC 3161 timestamp cases for the agreement vectors, made from the
+ * complete sequential bundle in `set`, with tokens by a test authority made
+ * here (testAuthority). Each case gives `options`, the roots the reader trusts.
+ */
+export async function agreementTimestamps(set, authority) {
+  const GEN_TIME = new Date('2026-11-02T00:05:00.000Z');
+  const tokenOver = (sha256Hex, signer) => authority.tokenOver(sha256Hex, { signer, genTime: GEN_TIME });
   const base = set.bundles.find((c) => c.name === 'complete-sequential-with-identity-keys');
   // A timestamp is over a cosignature's hash, the one the next names as previous.
-  const chainHash = (cosignature) =>
-    hashOf(Object.fromEntries(Object.entries(cosignature).filter(([k]) => k !== 'delegatedArtifact')));
-  const [first, second] = base.bundle.cosignatures.map(chainHash);
+  const [first, second] = base.bundle.cosignatures.map(cosignatureHashOf);
   const timestamp = (imprintMatches, byAuthority) => ({
     imprintMatches,
     signatureValid: true,
@@ -4149,7 +4227,7 @@ export async function agreementTimestamps(set) {
   const timestamped = (name, token, imprintMatches, byAuthority = true) => ({
     name,
     bundle: { ...base.bundle, timestamps: [{ cosignatureSha256: first, token }] },
-    options: { trustedTimestampRoots: [pemOf(root)] },
+    options: { trustedTimestampRoots: [authority.rootPem] },
     expect: {
       ...base.expect,
       statements: base.expect.statements.map((fact, i) =>
@@ -4165,11 +4243,148 @@ export async function agreementTimestamps(set) {
     // takes only a certificate whose one usage is timeStamping, so it is not trusted.
     timestamped(
       'timestamp-by-a-certificate-not-for-time-stamping',
-      await tokenOver(first, { certificate: serverCertificate, keys: server.keys }),
+      await tokenOver(first, 'server'),
       true,
       false,
     ),
   ];
+}
+
+/**
+ * BTPS 1.2: the RFC 3161 token beside each cosignature, required since 1.2 in
+ * every artifact that carries cosignatures. Made from `set` with tokens by the
+ * test authority (testAuthority), dated `GEN_TIME`, after every statement in
+ * the set was signed. Every artifact in `cosignatures` (each case keeps what it
+ * tests), and the envelopes and stamped artifacts that carry cosignatures,
+ * gain a valid token for each. `timestamps` holds the receipt cases: events
+ * as every server checks their tokens without decrypting, against its clock
+ * (`now`, the checker's own when absent) and the protocol's 300 second time
+ * window. Refusals are BTP_ERROR_COSIGNATURE_TIMESTAMP (`error`).
+ */
+export async function agreementCosignatureTimestamps(set, authority) {
+  const GEN_TIME = new Date('2026-11-05T00:00:00.000Z');
+  const NOW = '2026-11-05T00:00:00.000Z';
+  const stampsOf = (cosignatures, more = {}) =>
+    Promise.all(
+      cosignatures.map(async (cosignature) => {
+        const sha256 = cosignatureHashOf(cosignature);
+        return { cosignatureSha256: sha256, token: await authority.tokenOver(sha256, { genTime: GEN_TIME, ...more }) };
+      }),
+    );
+  const stamped = async (artifact) =>
+    artifact.cosignatures === undefined || artifact.cosignatures.length === 0
+      ? artifact
+      : { ...artifact, timestamps: await stampsOf(artifact.cosignatures) };
+  for (const c of set.cosignatures) c.artifact = await stamped(c.artifact);
+  for (const c of set.stamped) c.artifact = await stamped(c.artifact);
+  for (const c of set.envelopes) if (c.expect === 'accept') c.artifact = await stamped(c.artifact);
+
+  const answer = set.cosignatures.find((c) => c.name === 'answer-carrying-its-own').artifact;
+  const forward = set.cosignatures.find((c) => c.name === 'forward-carrying-the-whole-chain').artifact;
+  const [own] = answer.cosignatures;
+  const [, second] = forward.cosignatures;
+  const ownStamp = answer.timestamps[0];
+  const receipt = (name, artifact, expect, why, more = {}) => ({
+    name,
+    artifact,
+    ...more,
+    expect,
+    ...(expect === 'refuse' && { error: 'BTP_ERROR_COSIGNATURE_TIMESTAMP' }),
+    ...(why && { why }),
+  });
+  const withStamps = (artifact, timestamps) => ({ ...artifact, timestamps });
+  const { timestamps: _none, ...bare } = answer;
+  const tampered = (() => {
+    const der = Buffer.from(ownStamp.token, 'base64');
+    der[der.length - 1] ^= 0xff;
+    return der.toString('base64');
+  })();
+  const timestamps = [
+    receipt('answer-with-its-token', answer, 'accept'),
+    receipt('forward-with-every-token-as-received', forward, 'accept'),
+    receipt('answer-without-a-token', bare, 'refuse', 'every cosignature carries its timestamp'),
+    receipt(
+      'token-over-another-cosignature',
+      withStamps(answer, [{ cosignatureSha256: ownStamp.cosignatureSha256, token: (await stampsOf([second]))[0].token }]),
+      'refuse',
+      "a token's imprint is the SHA-256 of the cosignature it is beside",
+    ),
+    receipt(
+      'token-by-a-certificate-not-for-time-stamping',
+      withStamps(answer, await stampsOf([own], { signer: 'server' })),
+      'refuse',
+      "a token is signed by a timestamp authority's certificate: its one extended key usage timeStamping, critical (RFC 3161 §2.3)",
+    ),
+    receipt(
+      'token-changed-after-it-was-signed',
+      withStamps(answer, [{ ...ownStamp, token: tampered }]),
+      'refuse',
+      'a token is signed by the certificate it carries',
+    ),
+    receipt(
+      'forward-missing-one-token',
+      withStamps(forward, forward.timestamps.slice(1)),
+      'refuse',
+      'every cosignature carries its timestamp, a forwarded one too',
+    ),
+    receipt(
+      'extra-token',
+      withStamps(answer, [...answer.timestamps, (await stampsOf([second]))[0]]),
+      'refuse',
+      'a token is beside a cosignature the artifact carries, and nothing else',
+    ),
+    receipt(
+      'a-cosignature-stamped-twice',
+      withStamps(answer, [ownStamp, ownStamp]),
+      'refuse',
+      'each cosignature has exactly one token',
+    ),
+    receipt(
+      'token-dated-at-the-end-of-the-window',
+      withStamps(answer, await stampsOf([own], { genTime: new Date(Date.parse(NOW) + 300_000) })),
+      'accept',
+      undefined,
+      { now: NOW },
+    ),
+    receipt(
+      'token-dated-after-the-window',
+      withStamps(answer, await stampsOf([own], { genTime: new Date(Date.parse(NOW) + 301_000) })),
+      'refuse',
+      "a token's genTime is no later than the receiver's clock plus the 300 second window",
+      { now: NOW },
+    ),
+  ];
+
+  // Envelopes: the token's shape and where it may be, as any server reads it unopened.
+  const envelope = (name, artifact, expect, why) => ({ name, artifact, expect, ...(why && { why }) });
+  const base64Of = (length) => 'A'.repeat(length);
+  set.envelopes.push(
+    envelope('token-at-its-limit', withStamps(answer, [{ ...ownStamp, token: base64Of(16384) }]), 'accept'),
+    envelope(
+      'token-too-long',
+      withStamps(answer, [{ ...ownStamp, token: base64Of(16388) }]),
+      'refuse',
+      'a timestamp token is at most 16384 base64 characters',
+    ),
+    envelope('token-not-base64', withStamps(answer, [{ ...ownStamp, token: 'not a token!' }]), 'refuse', 'a timestamp token is base64'),
+    envelope(
+      'timestamps-without-cosignatures',
+      (({ cosignatures: _gone, ...rest }) => rest)(answer),
+      'refuse',
+      'timestamps are only beside cosignatures',
+    ),
+    envelope('timestamps-under-1-1', { ...answer, version: '1.1.0' }, 'refuse', 'timestamps, like cosignatures, are only in a 1.2.0 artifact'),
+    envelope(
+      'more-tokens-than-signers',
+      withStamps(answer, Array.from({ length: 21 }, () => ownStamp)),
+      'refuse',
+      'at most 20 timestamps, one for each signer',
+    ),
+  );
+  set.timestamps = timestamps;
+  set.description +=
+    ' Since 1.2, every artifact that carries `cosignatures` carries `timestamps` beside them: one RFC 3161 TimeStampToken (base64, at most 16384 characters) per cosignature, by its `cosignatureSha256`. `timestamps` are events as every server checks their tokens on receipt, without decrypting, against its clock (`now`, the checker\'s own when absent) and a 300 second window: refused with BTP_ERROR_COSIGNATURE_TIMESTAMP (`error`). Which authority signed a token is not judged.';
+  return set;
 }
 
 /**

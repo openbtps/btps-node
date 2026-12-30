@@ -57,14 +57,17 @@ A new document type, `agreement`, asks to be accepted, so a loan contract or a
 phone plan can be signed over BTPS:
 
 - it states what must be accepted (its terms, by their attachments' hashes),
-  by when, and by whom, in turn or in any order;
+  by when, and by whom (each signer's address, and optionally its legal name
+  and email), in turn or in any order;
 - each signer answers `accepted` or `declined` with a signed statement, by its
   own device key or by its identity key, and which kind signed is recorded;
 - an **evidence bundle** (the signed agreement, every signed answer, the keys
   used and their key chains) that anyone can check offline, from the command
   line too;
-- an optional **trusted timestamp** on each answer, so it still proves when it
-  was signed after keys have rotated.
+- a **trusted timestamp** with each answer, which every server checks on
+  receipt, so it still proves when it was signed after keys have rotated;
+- once an agreement is complete, every party's evidence is the same, on any
+  provider.
 
 ### Documents
 

@@ -76,6 +76,18 @@
                 "properties": {
                   "address": {
                     "$ref": "#/$defs/address"
+                  },
+                  "name": {
+                    "description": "Since 1.2, optional: the name the originator knows this signer by, plain text of 1 to 200 characters, the same rule as a signatory's name (BTPS_FIELD_LIMITS.signature.text).",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "email": {
+                    "description": "Since 1.2, optional: the email this signer was invited by, lower case. A signer with an email is an email signer, and its statement carries the name it signed with.",
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 254
                   }
                 }
               }
@@ -158,8 +170,11 @@
             "$ref": "#/$defs/sha256"
           },
           "token": {
+            "description": "An RFC 3161 TimeStampToken over the cosignature's SHA-256, base64.",
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 16384,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
           }
         }
       }

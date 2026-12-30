@@ -9,6 +9,7 @@ import type { Readable } from 'stream';
 import { BTPSignature, BTPEncryption } from '@core/crypto/types.js';
 import {
   BTPCosignature,
+  BTPCosignatureTimestamp,
   BTPDetailValues,
   BTPKeyChainRecord,
   BTPTrustReqDoc,
@@ -232,6 +233,12 @@ export interface BTPTransporterArtifact extends BTPGenericArtifact<BTPDocType | 
    * carries exactly its own signer's; its originator's forwards carry those it forwards.
    */
   cosignatures?: BTPCosignature[];
+  /**
+   * Since 1.2, beside `cosignatures` and required with them: one RFC 3161 timestamp token per cosignature, matched by
+   * its SHA-256 (cosignatureSha256), which the cosignature's sender's provider asked an authority for before sending
+   * it. An originator forwards each with its cosignature exactly as received. Every BTPS server checks them on receipt.
+   */
+  timestamps?: BTPCosignatureTimestamp[];
 }
 
 export type BTPDocumentType = (typeof DOCUMENT_TYPES)[number];

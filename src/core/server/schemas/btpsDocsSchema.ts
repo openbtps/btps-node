@@ -277,6 +277,26 @@ const signatureText = z
   .refine(isPlainText, 'must be plain text');
 
 /**
+ * Since 1.2: a signer's legal name, on its entry in an agreement or in its own answer: the same text, and the
+ * same limit (`signature.text`), as a signatory's name and a typed signature.
+ */
+const signerName = signatureText;
+
+// RFC 5321's Mailbox, as a domain name only: a dot-atom local part of at most 64 characters, then the domain's labels.
+const MAILBOX =
+  /^(?=[^@]{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * Since 1.2: an email signer's address, on its agreement entry: RFC 5321's shape, at most
+ * `agreement.signerEmail` characters, in lower case.
+ */
+const signerEmail = z
+  .string()
+  .max(agreement.signerEmail)
+  .refine((email) => email === email.toLowerCase(), 'a signer email is in lower case')
+  .refine((email) => MAILBOX.test(email), 'a signer email is an RFC 5321 address');
+
+/**
  * A drawn signature as data, never markup: strokes of integer points
  * `[x, y, x, y, …]` on a canvas `width` by `height`, which a receiver draws itself.
  */
@@ -547,6 +567,15 @@ export const BtpDocumentV1_1Schema = z.discriminatedUnion('type', [
 ]);
 
 /**
+ * Since 1.2: who signs an agreement, by its BTPS address, and optionally its legal `name` and its `email`, signed
+ * by the originator with the rest. A signer whose entry has an `email` is an email signer: one who signs through a
+ * guest address made from that email, and who names itself in its answer (`name` on its statement).
+ */
+const BtpAgreementSignerSchema = z
+  .object({ address: identitySchema, name: signerName.optional(), email: signerEmail.optional() })
+  .strict();
+
+/**
  * Since 1.2: what an agreement asks. `terms` are the SHA-256s of the
  * attachments that are its terms; `signers` answer in list order when
  * `signingOrder` is `sequential`, and in any order when it is `any`.
@@ -555,7 +584,7 @@ const BtpAcceptanceSchema = z
   .object({
     by: z.string().datetime().optional(),
     terms: boundedArray(sha256Hex, documentAttachments.ceiling),
-    signers: boundedArray(z.object({ address: identitySchema }).strict(), agreement.signers),
+    signers: boundedArray(BtpAgreementSignerSchema, agreement.signers),
     signingOrder: z.enum(['any', 'sequential']),
   })
   .strict()
@@ -837,6 +866,8 @@ export const BtpAgreementStatementSchema: z.ZodType<BTPAgreementStatement, z.Zod
       viewedAt: z.string().datetime().optional(),
       viewedFrom: BtpSigningContextSchema.optional(),
       signedFrom: BtpSigningContextSchema.optional(),
+      // Since 1.2: the signer's own legal name. Required of an email signer, whose agreement entry has an `email`.
+      name: signerName.optional(),
     })
     .strict()
     .refine((s) => s.viewedFrom === undefined || s.viewedAt !== undefined, {
@@ -945,6 +976,22 @@ export const BtpCosignatureSchema = z
     }
   });
 
+/**
+ * Since 1.2: an RFC 3161 TimeStampToken, base64, over a cosignature's SHA-256 (cosignatureSha256), which its
+ * sender's provider asked a timestamp authority for before sending it. It travels beside the cosignature, on the
+ * artifact's `timestamps`, and every BTPS server checks it on receipt without decrypting.
+ */
+export const BtpCosignatureTimestampSchema = z
+  .object({
+    cosignatureSha256: sha256Hex,
+    token: z
+      .string()
+      .min(1)
+      .max(agreement.timestampTokenChars)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'a timestamp token is base64'),
+  })
+  .strict();
+
 const agreementEventFields = {
   type: z.literal('agreement_event'),
   id: z.string().uuid(), // the id of the BTPS_EVENT that carries it
@@ -1032,11 +1079,8 @@ export const BtpEvidenceBundleSchema = z
     // The originator's, each signer's, each device's delegator and attestor,
     // each chain's operator, and the arrivals' signer.
     keys: boundedArray(BtpEvidenceKeySchema, evidenceIdentities),
-    // Optional RFC 3161 tokens, base64, each over the SHA-256 of a cosignature (RFC 8785, signature included).
-    timestamps: boundedArray(
-      z.object({ cosignatureSha256: sha256Hex, token: z.string().min(1) }).strict(),
-      agreement.signers,
-    ).optional(),
+    // RFC 3161 tokens, base64, each over the SHA-256 of a cosignature (RFC 8785, signature included), as they travelled.
+    timestamps: boundedArray(BtpCosignatureTimestampSchema, agreement.signers).optional(),
     // Since 1.2, optional: each signing identity's key chain, so a key it rotated away from still checks.
     keyChains: boundedArray(BtpEvidenceKeyChainSchema, evidenceIdentities).optional(),
     // Since 1.2, optional: when each statement arrived, signed by the bundle's builder.
