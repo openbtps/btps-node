@@ -55,7 +55,7 @@ pnpm add @btps/boundview@next
 BoundView is part of 1.2, which is the `next` release until 1.2.0 ships: without `@next`, a package manager installs `@btps/boundview` 0.0.0, not the 1.2 release. See [Migrating from 1.1 to 1.2](../../../whats-new/version-1-2-migration.md).
 :::
 
-`@btps/boundview` depends on `@btps/sdk` (`^1.2.0-rc.3.2`), so installing it
+`@btps/boundview` depends on `@btps/sdk` (`^1.2.0-rc.3.8`), so installing it
 alone brings what it needs, with any package manager. It uses only the SDK's
 browser-safe entry, `@btps/sdk/boundview` (schema, bindings and checks), so a
 frontend bundle never includes the SDK's server or client code.
@@ -403,6 +403,23 @@ was not loaded with `initBoundViewEngine`). Either way, show your own view
 of the signed data instead, with a notice saying why. The document is still accepted: only its BoundView is not
 shown.
 
+### Drawing a long document
+
+`renderBoundView` takes one option, `scale`, 2 by default. The picture is
+the canvas's width times its height times the scale squared, at 4 bytes a
+pixel, held whole while it is drawn. A full canvas, 2,000 by 40,000, at
+scale 2 is about 1.28 GB of pixels; at scale 1, about 320 MB. For a long
+document, draw at a smaller scale, for example from `boundView.page.height`:
+
+```ts
+// Scale 2 for a page or two, less for a long document
+const scale = openedDocument.boundView.page.height > 5000 ? 1 : 2;
+const png = await renderBoundView(openedDocument, { scale });
+```
+
+The engine's memory is its own, and is freed when each picture is done, so
+an app that draws many documents does not run out.
+
 ### The check's result
 
 The SDK hands you the result of its check with the document, so your app
@@ -441,8 +458,9 @@ A browser or app that draws or captures a BoundView without the rest of the
 SDK can import from `@btps/sdk/boundview`, which is browser-safe and holds
 only the schema, bindings and checks: `BtpBoundViewSchema`, `isPathData`,
 `boundValue`, `bindingProblem`, `markdownHidden`, `checkBoundView`,
-`keyFacts`, `boundViewResultOf`, `writtenValue`, `CONTRAST_WORK_LIMIT` and
-the types.
+`keyFacts`, `boundViewResultOf`, `writtenValue`, `CONTRAST_WORK_LIMIT`,
+`KEY_FACTS_WORK_LIMIT`, the protocol's limits `BTPS_FIELD_LIMITS` (a
+BoundView's are `BTPS_FIELD_LIMITS.boundView`) and the types.
 
 Advanced: `boundViewToSvg(document, boundView, bundled?)` from
 `@btps/boundview` gives the drawing the engine reads, for a BoundView that

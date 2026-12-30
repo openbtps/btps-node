@@ -108,6 +108,8 @@ files['/big.png'] = ['image/png', png(1600, 1200, (x, y) => (((x >> 6) + (y >> 6
 files['/photo.png'] = ['image/png', png(512, 512, () => [random(), random(), random()])];
 files['/mid1.png'] = ['image/png', png(240, 240, () => [random(), random(), random()])];
 files['/mid2.png'] = ['image/png', png(240, 240, () => [random(), random(), random()])];
+// Seven photos of about 256 KiB each: together over a BoundView's 1.5 MiB as JSON.
+for (let i = 3; i <= 7; i++) files[`/mid${i}.png`] = ['image/png', png(240, 240, () => [random(), random(), random()])];
 // Served without CORS, and asked for from the same server by another name (localhost): a site that does not allow it.
 const NO_CORS = new Set(['/nocors.png', '/nocors.css']);
 files['/nocors.png'] = files['/logo.png'] as [string, Buffer];

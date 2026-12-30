@@ -116,18 +116,25 @@ How a gradient is drawn is on [Rendering](./rendering.md#shapes).
 
 ## Limits
 
-| What | Limit |
-| --- | --- |
-| A canvas, as JSON | 384 KiB |
-| `page.width` | 1 to 2,000 |
-| `page.height` | 1 to 20,000 |
-| `page.breaks` | 100 |
-| Fonts | 8 |
-| Images | 8 |
-| Elements | 2,000 |
-| Text, label and signature elements together | 1,000 |
-| A position or size | -20,000 to 20,000 |
-| Contrast tests on one BoundView | 20,000,000 ([Checks](./checks.md#contrast)) |
+| What                                        | Limit                                                     |
+| ------------------------------------------- | --------------------------------------------------------- |
+| A canvas, as JSON                           | 1.5 MiB (1,572,864 bytes)                                 |
+| `page.width`                                | 1 to 2,000                                                |
+| `page.height`, the whole canvas, every page | 1 to 40,000                                               |
+| `page.breaks`                               | 100                                                       |
+| Fonts                                       | 8                                                         |
+| Images                                      | 8                                                         |
+| Elements                                    | 10,000                                                    |
+| Text, label and signature elements together | 5,000                                                     |
+| A position                                  | -40,000 to 40,000                                         |
+| A size                                      | 0 to 40,000                                               |
+| Contrast tests on one BoundView             | 20,000,000 ([Checks](./checks.md#contrast))               |
+| Key-facts work on one BoundView             | 500,000 ([Checks](./checks.md#the-key-facts-work-budget)) |
+
+5,000 text elements are several hundred invoice lines, over about 25 to 30
+A4 pages, and a `page.height` of 40,000 is about 35 A4 pages.
 
 The limits for fonts, images, paths and text are on their own pages, and all
-of them on [Limits](../limits.md#boundview).
+of them on [Limits](../limits.md#boundview). In code they are
+`BTPS_FIELD_LIMITS.boundView`, from `@btps/sdk`, `@btps/sdk/server` and the
+browser-safe `@btps/sdk/boundview`.

@@ -14,14 +14,22 @@ export {
   type BTPBoundViewElement,
   type BTPBoundViewFont,
 } from './boundViewSchema.js';
-export { boundValue, bindingProblem, markdownHidden, type BoundValue } from './boundViewBindings.js';
+export {
+  boundValue,
+  bindingProblem,
+  markdownHidden,
+  type BoundValue,
+} from './boundViewBindings.js';
 export {
   checkBoundView,
   keyFacts,
   boundViewResultOf,
   writtenValue,
   CONTRAST_WORK_LIMIT,
+  KEY_FACTS_WORK_LIMIT,
   type BTPBoundViewResult,
   type BTPBoundViewProblem,
   type BTPBoundViewCheck,
 } from './boundViewChecks.js';
+// The protocol's field limits, a BoundView's among them (`BTPS_FIELD_LIMITS.boundView`): what a capture is held to.
+export { BTPS_FIELD_LIMITS } from '../constants/limits.js';

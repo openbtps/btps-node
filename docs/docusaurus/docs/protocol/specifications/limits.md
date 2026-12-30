@@ -167,31 +167,41 @@ Since 1.2, in a `1.2.0` artifact: a document's BoundView, `boundView`, on any
 document type. Each limit is described on its
 [BoundView](./boundview/overview.md) page.
 
-| What                                                   |              Limit |
-| ------------------------------------------------------ | -----------------: |
-| a BoundView, as JSON                                   |            384 KiB |
-| `page.width`                                           |           1 to 2,000 |
-| `page.height`                                          |          1 to 20,000 |
-| `page.breaks`                                          |                100 |
-| elements                                               |              2,000 |
-| text, label and signature elements together            |              1,000 |
-| a position or size                                     | -20,000 to 20,000 |
-| a label's `text`                                       |                500 |
-| a path's `d`                                           |             20,000 |
-| all paths' `d` together                                |            100,000 |
-| a gradient's stops                                     |                  8 |
-| fonts                                                  |                  8 |
-| glyphs a font                                          |                256 |
-| a glyph's `path`                                       |              4,000 |
-| kerning pairs a font                                   |              4,096 |
-| a font's `fallback`                                    |            4 names |
-| images                                                 |                  8 |
-| an image's `width`, `height`                           |           1 to 1,024 |
-| pixels an image                                        |            262,144 |
-| an image's `data` (base64)                             |            256 KiB |
-| a money format's `prefix`, `suffix`                    |                  8 |
-| a groups format's `sizes`                              |            1 to 32 |
-| contrast tests on one BoundView                        |         20,000,000 |
+The limits leave room for a long document: 5,000 text elements are several
+hundred invoice lines, over about 25 to 30 A4 pages, and 40,000 px is about
+35 A4 pages. A BoundView at these limits is about 1.2 MB of JSON, a small part
+of the [64 MB](#artifact-size) every 1.2 server takes. The last two rows are
+work budgets, for the [contrast](./boundview/checks.md#contrast) and
+[key facts](./boundview/checks.md#the-key-facts-work-budget) checks: a BoundView that needs
+more work fails the check, so it is not shown, and its document is accepted.
+
+| What                                        |                     Limit |
+| ------------------------------------------- | ------------------------: |
+| a BoundView, as JSON                        | 1.5 MiB (1,572,864 bytes) |
+| `page.width`                                |                1 to 2,000 |
+| `page.height`, the whole canvas, every page |               1 to 40,000 |
+| `page.breaks`                               |                       100 |
+| elements                                    |                    10,000 |
+| text, label and signature elements together |                     5,000 |
+| a position                                  |         -40,000 to 40,000 |
+| a size                                      |               0 to 40,000 |
+| a label's `text`                            |                       500 |
+| a path's `d`                                |                    20,000 |
+| all paths' `d` together                     |                   100,000 |
+| a gradient's stops                          |                         8 |
+| fonts                                       |                         8 |
+| glyphs a font                               |                       256 |
+| a glyph's `path`                            |                     4,000 |
+| kerning pairs a font                        |                     4,096 |
+| a font's `fallback`                         |                   4 names |
+| images                                      |                         8 |
+| an image's `width`, `height`                |                1 to 1,024 |
+| pixels an image                             |                   262,144 |
+| an image's `data` (base64)                  |                   256 KiB |
+| a money format's `prefix`, `suffix`         |                         8 |
+| a groups format's `sizes`                   |                   1 to 32 |
+| contrast tests on one BoundView             |                20,000,000 |
+| key-facts work on one BoundView             |                   500,000 |
 
 ### Agreement
 
@@ -371,10 +381,13 @@ after decrypting, the checks `signEncrypt` and `decryptVerify` run
 ### In code
 
 The same numbers are exported, so a platform can set its form fields from
-them instead of copying them:
+them, and check a document or a BoundView against the numbers a receiver
+uses, instead of copying them. `BTPS_FIELD_LIMITS` comes from `@btps/sdk`,
+from `@btps/sdk/server`, and from `@btps/sdk/boundview`, which is safe in a
+browser or a web worker. It is the same read-only object from each:
 
-```ts
-import { BTPS_FIELD_LIMITS } from '@btps/sdk/server';
+```ts check
+import { BTPS_FIELD_LIMITS } from '@btps/sdk';
 
 BTPS_FIELD_LIMITS.trustRequest.reason; // 2000
 BTPS_FIELD_LIMITS.trustRequest.renews; // 100, since 1.2
@@ -385,6 +398,22 @@ BTPS_FIELD_LIMITS.lineItems.cell; // 1000, since 1.2
 BTPS_FIELD_LIMITS.agreement.statementPaddingBucket; // 4096, since 1.2
 BTPS_FIELD_LIMITS.agreement.cosignatureCiphertextChars; // 262144, since 1.2
 BTPS_FIELD_LIMITS.documentAttachments; // { standard: 20, ceiling: 1000 }, since 1.2
+BTPS_FIELD_LIMITS.boundView.json; // 1572864 bytes (1.5 MiB), since 1.2
+BTPS_FIELD_LIMITS.boundView.pageHeight; // 40000, since 1.2
+BTPS_FIELD_LIMITS.boundView.position; // 40000, since 1.2
+BTPS_FIELD_LIMITS.boundView.elements; // 10000, since 1.2
+BTPS_FIELD_LIMITS.boundView.textElements; // 5000, since 1.2
+```
+
+In a browser or a web worker, import from `@btps/sdk/boundview`. It also
+gives the two checks' work budgets, which are not in `BTPS_FIELD_LIMITS`:
+
+```ts check
+import { BTPS_FIELD_LIMITS, CONTRAST_WORK_LIMIT, KEY_FACTS_WORK_LIMIT } from '@btps/sdk/boundview';
+
+BTPS_FIELD_LIMITS.boundView.textElements; // 5000, the same object as from '@btps/sdk'
+CONTRAST_WORK_LIMIT; // 20000000
+KEY_FACTS_WORK_LIMIT; // 500000, since 1.2
 ```
 
 ## Receiver settings

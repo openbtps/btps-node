@@ -4,15 +4,23 @@ All notable changes to `@btps/sdk` and the BTPS protocol it implements. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.2.0-rc.3.8] — 2026-12-21 (beta, release candidate)
+## [1.2.0-rc.3.8] — 2026-12-30 (beta, release candidate)
 
 A requester that ends a trust on its own side can ask for it again. Before,
 its receiver's provider, never told of the end, still held the trust as active
 and refused every new request as already trusted, until the trust expired (up
 to a year). A request may now name the trust its sender ended (`renews`); it
 is taken once, as a new pending request. A bare request on an active trust is
-still refused. Everything else is as in rc.3.7 below; `@btps/boundview` is
-released in step, unchanged.
+still refused.
+
+A long invoice keeps its BoundView. Its limits are raised so that a document
+of several hundred lines fits: 5,000 text elements over about 30 A4 pages,
+where 1,000 stopped a typical design at 50 to 150 lines. The receiver's
+checks are made faster to match, with the same results, and the key facts
+check gets a work budget, as the contrast check has. `BTPS_FIELD_LIMITS`
+can now be imported, so a platform checks against the protocol's own
+numbers. Everything else is as in rc.3.7 below; `@btps/boundview` is released in step
+and now needs this SDK.
 
 ### Decided
 
@@ -54,6 +62,29 @@ released in step, unchanged.
   envelopes to accept and refuse, and requests, bare and renewing, against the
   receiver's record.
 
+- **A work budget for the key facts check** (`KEY_FACTS_WORK_LIMIT`,
+  500,000, from `@btps/sdk/server` and `@btps/sdk/boundview`, beside
+  `CONTRAST_WORK_LIMIT`). The check counts its work: each key fact written
+  in each format its kind is drawn in, and each character a text that writes
+  it shows. A BoundView that would need more fails the check with
+  `{ check: 'keyFacts', message: 'it is too complex to check its key facts' }`:
+  it is not shown, and the document is accepted, as for any BoundView that
+  fails a check. A crafted BoundView, a money format of its own for each of
+  5,000 texts over a document of 10,000 lines (20,000 key facts), cost a
+  receiver 57 s at rc.3.7's caps (100,000,000 steps at the new ones); it now
+  stops at the budget, in about 0.5 s on the bench. The long invoice above
+  needs about 42,000, under a tenth of it. Under the budget every result is
+  as before.
+
+- **`BTPS_FIELD_LIMITS` from `@btps/sdk` and `@btps/sdk/boundview`.** The
+  protocol's field limits, read-only (`as const`), the same object from
+  both, so a platform checks a document or a BoundView against the numbers
+  a receiver uses instead of copying them. `@btps/sdk/boundview` stays safe
+  for a browser or a web worker: the limits are plain numbers and bring no
+  server code with them. (`@btps/sdk/server` has exported them all along.)
+- `bench/boundView.bench.ts`: what a receiver spends on a long invoice's
+  BoundView, at rc.3.7's caps and at rc.3.8's, and on one crafted to cost.
+
 ### Changed
 
 - **A device's own provider does not send on an ended trust.** `BtpsServer`
@@ -63,6 +94,37 @@ released in step, unchanged.
   whatever the other side still holds.
 - The nest example's trust record keeps every status, `retryAfterDate`,
   `requestId` and `permissions`.
+
+- **BoundView limits for long documents** (`BTPS_FIELD_LIMITS.boundView`,
+  under 1.2.0): `textElements` 1,000 → 5,000, `elements` 2,000 → 10,000,
+  `json` 384 KiB → 1.5 MiB (1,572,864 bytes), `pageHeight` 20,000 →
+  40,000 and `position` 20,000 → 40,000. `pageHeight` is the whole canvas,
+  every page of it (`breaks` cut it into pages), and `position` bounds every
+  coordinate and size on it, so both are raised with the rest: 5,000 text
+  elements fill about 25 to 30 A4 pages (1,123 px each), past 20,000 px;
+  40,000 px is about 35. Every other limit is unchanged: `breaks` (100),
+  `pageWidth`, each element's own, images, fonts and glyphs, and the
+  artifact's size. A BoundView at the new caps is about 1.2 MB of JSON, a
+  small part of the 64 MiB every 1.2 server takes. A receiver on rc.3.7 or
+  earlier refuses a BoundView over the old caps, as not well formed; a
+  sender that sends to one keeps to the old caps or sends without a
+  BoundView, as for any document that does not fit.
+- **The BoundView checks are faster, with the same results.** A key fact's
+  texts are found by what they write, each text's value written once,
+  instead of trying every text for every fact; what lies over or under a
+  fact is found among the elements near it on the page, not among every
+  element; and the contrast check reads each colour once and works out a
+  colour's luminance once for a run of points on it, and once for a fact
+  with nothing beneath it. Every result and
+  problem is as before (checked against the old code on the vectors and on
+  thousands of altered BoundViews). Measured with `bench/boundView.bench.ts`
+  (a multi-page invoice: a sheet per page, a heading band of labels, five
+  bound values a row with a rule under it and every other row shaded), on
+  an Apple M4, Node 24, the document's schema and the checks together, as a
+  server runs them on arrival: at rc.3.7's caps (190 lines, 991 text
+  elements, 5 pages) 1,565 → 116 ms; at the new caps (967 lines, 4,996 text
+  elements, 6,496 elements, 25 pages, 1.1 MiB) 24,066 → 539 ms.
+
 
 ## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
 

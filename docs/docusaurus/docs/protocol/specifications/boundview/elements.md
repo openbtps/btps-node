@@ -26,8 +26,8 @@ before it. Every element has a `type`; the others are below.
 | [`label`](#label) | The sender's own words | The sender's design |
 | [`signature`](#signature) | The sender's visual signature, from the document's `signatory` | A signed field, [checked](./checks.md#not-hidden) |
 
-`text`, `label` and `signature` elements together are at most 1,000 of a
-canvas's 2,000 elements ([Canvas limits](./canvas.md#limits)).
+`text`, `label` and `signature` elements together are at most 5,000 of a
+canvas's 10,000 elements ([Canvas limits](./canvas.md#limits)).
 
 ## rect
 
