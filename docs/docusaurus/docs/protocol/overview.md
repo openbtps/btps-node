@@ -224,7 +224,7 @@ This flexibility ensures BTPS can scale from static file hosting to full enterpr
 
 - **Trust Validation**: Always verify trust before accepting messages
 - **Privacy Enforcement**: Enforce agreed privacy requirements strictly
-- **Trust Expiration**: Monitor and renew trust relationships before expiration
+- **Trust Expiration**: Monitor expiry, and extend a trust before it expires
 - **Access Control**: Implement proper access controls for trust store management
 
 ### Operational Security

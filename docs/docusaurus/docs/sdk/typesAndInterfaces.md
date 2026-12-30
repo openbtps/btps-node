@@ -385,6 +385,7 @@ interface BTPSyncOf {
 - `syncOf`: Since 1.2, on `artifact.send` to the device's own address only, and refused elsewhere: this send is a sync, the user's own copy of the send it names. `syncOfArtifact(sentArtifact)` gives it. It is set on the envelope and stamps the artifact `1.2.0`. See [Sync](../protocol/specifications/transporter-artifact.md#sync)
 - `documentType`: Since 1.2, on `artifact.send` only, and refused elsewhere: the document's own `type`, for a send under a trust with permissions, whose receiver checks that `send:<documentType>` is granted. A value that is not the document's type is refused before anything is sent. It is set on the envelope and stamps the artifact `1.2.0`, so leave it out for any other send. See [Trust permissions](../protocol/specifications/transporter-artifact.md#a-sends-document-type)
 - `permissions`, `entityType`, `given`, `change`: Since 1.2, on `trust.request`: the permissions asked for, what owns the user's address, the details the user gives (their values go in the document: see [The values](../protocol/specifications/transporter-artifact.md#the-values-checked-when-opened)), and whether this changes an active trust. `entityType` is required with `permissions`. A request with `given` also needs `encryption`: details are never in the clear
+- `renews`: Since 1.2, on `trust.request` only: the `requestId` of the trust the user ended, asked for again, at most 100 characters and never with `change`. See [Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)
 - `granted`, `entityType`: Since 1.2, on `trust.respond`, when accepting: the names granted, and what owns the user's address. An answer granting a `detail:` name also needs `encryption`: details are never in the clear
 - `cosignatures`: Since 1.2, on `event.send` only, and refused elsewhere: the [cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) the event carries on its envelope, 1 to 20, as `cosign` makes them. Whatever the protocol allows: the device's own answer (signed with the device key, no `selector`, its statement's `artifactId` the event's `id`), or, when the device's user is the originator, the cosignatures it forwards. The receiving server checks them as it checks any sender's
 - Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that names a permission that is not the protocol's is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
@@ -1554,7 +1555,7 @@ interface BTPTrustRecord {
   retryAfterDate?: string;
   metadata?: Record<string, unknown>;
   permissions?: BTPTrustRecordPermissions; // since 1.2: written by the platform; without it, a 1.1 trust
-  requestId?: string; // since 1.2: the id of the trust request it came from; a provider MUST write it
+  requestId?: string; // since 1.2: the id of the trust request it came from; a provider MUST write it on every trust between two identities (a device's record has none)
 }
 
 // Since 1.2: written by the platform, never the BTPS server, which only reads them
@@ -1852,6 +1853,7 @@ interface BTPTransporterArtifact {
   renews?: string; // TRUST_REQ, since 1.2: the requestId of the trust its sender ended, asked for again
   granted?: BTPPermissionName[]; // accepted TRUST_RES: the names given
   documentType?: BTPDocumentType; // BTPS_DOC under a trust with permissions
+  details?: BTPDetailPermission[]; // since 1.2, DETAILS_CHANGED, DETAILS_REQ and DETAILS_RES only: the names it is about
   cosignatures?: BTPCosignature[]; // since 1.2, a 1.2.0 BTPS_EVENT only: signed statements, 1 to 20, checked on receipt
 }
 ```
@@ -1861,7 +1863,7 @@ interface BTPTransporterArtifact {
 Since 1.2. From `@btps/sdk/trust`, with the lists `DOCUMENT_TYPES`, `DETAIL_TYPES`, `ENTITY_TYPES`, `SEND_PERMISSIONS` and `DETAIL_PERMISSIONS`.
 
 ```ts
-type BTPDocumentType = 'invoice' | 'receipt' | 'payslip' | 'letter';
+type BTPDocumentType = 'invoice' | 'receipt' | 'payslip' | 'letter' | 'agreement';
 type BTPEntityType = 'person' | 'organisation';
 type BTPSendPermission = `send:${BTPDocumentType}`;
 type BTPDetailPermission =

@@ -164,18 +164,35 @@ Every one of these refusals reaches the sender as itself, `BTP_ERROR_VALIDATION`
 
 Since 1.2. A requester can end a trust on its own side: its provider then refuses its sends on it. The receiver's provider is not told, and still holds the trust as active, so it refuses a new trust request between the pair as already active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`, read on the wire as `BTP_ERROR_TRUST_NOT_ALLOWED`). That refusal stays: it is what stops a sender asking again and again. To ask for the trust again, the requester names the trust it ended, by the `id` of the trust request it came from, in `renews` on its new request:
 
-```json sketch
+```json btps=transporter
 {
   "version": "1.2.0",
+  "id": "7a1c9e30-5b2d-4f60-8e41-2c3d4e5f6a7b",
+  "issuedAt": "2026-12-01T09:00:00.000Z",
   "type": "TRUST_REQ",
   "from": "billing$vendor.example",
   "to": "pay$client.example",
+  "selector": "btps1",
   "permissions": [{ "name": "send:invoice", "required": true }],
   "entityType": "organisation",
   "renews": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04",
-  "document": { "id": "7a1c9e30-5b2d-4f60-8e41-2c3d4e5f6a7b", "…": "…" }
+  "document": {
+    "id": "7a1c9e30-5b2d-4f60-8e41-2c3d4e5f6a7b",
+    "name": "Vendor Pty Ltd",
+    "email": "billing@vendor.example",
+    "reason": "To send you invoices again",
+    "phone": "+61 2 0000 0000"
+  },
+  "signature": {
+    "algorithmHash": "sha256",
+    "value": "BASE64-SIGNATURE",
+    "fingerprint": "BASE64-FINGERPRINT"
+  },
+  "encryption": null
 }
 ```
+
+Readable here so the document shows. `renews` is the old trust's `requestId`; the document's `id` is the new request's, which the receiver records as the trust's `requestId` from now on.
 
 The rules:
 
@@ -184,7 +201,7 @@ The rules:
 - A server MUST refuse a `TRUST_REQ` without `renews` (and without `change`) while its record of the trust is active (`BTP_ERROR_TRUST_ALREADY_ACTIVE`).
 - A server MUST take a `TRUST_REQ` with `renews` only when its record of the trust is active **and** keeps that same `requestId`. Every other rule still applies: a blocked record, a `retryAfterDate` not yet passed. Otherwise it MUST refuse it (`BTP_ERROR_TRUST_NOT_ALLOWED`). A record that keeps no `requestId`, one made before `requestId` existed, is never renewed: that pair waits for the trust to expire.
 - The receiving provider MUST record a renewal it takes as a new pending request under the new request's `id` (its `requestId`), and show it to its user to answer like any other. A repeat naming the old id then no longer matches, and is refused: a renewal works once per trust.
-- Every provider MUST write `requestId`, the trust request document's `id`, on every trust it records (see [Trust Record](../trustRecord.md)).
+- Every provider MUST write `requestId`, the trust request document's `id`, on every trust between two identities it records (see [Trust Record](../trustRecord.md)). A device's record has none: it comes from no trust request.
 
 `BtpsServer` checks all of this with `validateTrustRequest`, and hands a renewal it takes to its Transporter handlers with `arrival.renewsActiveTrust: true` (`BTPArrivalFacts`; see [Event handlers](../../getting-started/server/eventHandlers.md#a-renewal)). It writes no record itself. A device sets `renews` with `trust.request`'s `options.renews`. To a receiver whose server speaks 1.1, `renews` is left out with the other permission fields, and that receiver refuses the request as already active.
 

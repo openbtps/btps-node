@@ -118,7 +118,7 @@ The computed trust ID enforces **explicit, directional trust relationships**. Th
 - `expiresAt`: Trust expiration date (optional, ISO format)
 - `retryAfterDate`: Date when retry is allowed for rejected/revoked trusts (optional)
 - `metadata`: The platform's own data (optional)
-- `requestId`: Since 1.2, the `id` of the trust request document the trust came from. A provider MUST write it on every trust it records, on both sides: the requester when it sends the request, the receiver when it records it. A renewal names a trust by it. It is optional only for records made before it existed, and such a trust cannot be renewed
+- `requestId`: Since 1.2, the `id` of the trust request document the trust came from. A provider MUST write it on every trust between two identities it records, on both sides: the requester when it sends the request, the receiver when it records it. A renewal names a trust by it. It is optional for two kinds of record: one made before it existed, which cannot be renewed, and a device's record (`BtpsAuthentication`'s), which comes from no trust request and has none
 
 **Cryptographic Information:**
 
@@ -298,7 +298,7 @@ BTPS supports three privacy levels for document exchange:
 3. **Trust Record Creation (Anti-Spam Protection)**
 
    - Unique trust ID generated: `senderId:receiverId`
-   - Current timestamp and request details recorded
+   - Current timestamp and request details recorded, with `requestId`, the request document's `id` (since 1.2)
    - Public key and fingerprint stored
    - Privacy type to be agreed upon
    - Status set to `pending`
@@ -336,7 +336,7 @@ Trust Request (sender keeps a pending record) → Identity Verification → Pend
 ### 2. **Active Phase**
 
 ```
-Document Exchange → Key Rotation → Trust Renewal
+Document Exchange → Key Rotation → Expiry Extension
 ```
 
 ### 3. **Maintenance Phase**
@@ -374,7 +374,8 @@ Revocation → Blocking → Record Archival
       "publicKeyBase64": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...",
       "publicKeyFingerprint": "P3jb2C0c6XutGbtPyrDjDfY+M8IICzA5Ym8YkTZerAs=",
       "keyHistory": [],
-      "privacyType": "encrypted"
+      "privacyType": "encrypted",
+      "requestId": "0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04"
     }
   ]
 }
@@ -384,6 +385,7 @@ Revocation → Blocking → Record Archival
 
 - **Primary Key**: `id` (trust identifier)
 - **Indexes**: `senderId`, `receiverId`, `status`, `createdAt`
+- **Since 1.2**: a `requestId` column, written on every trust between two identities (a device's record has none); a renewal is matched by it
 - **Constraints**: Unique `senderId:receiverId` combination
 - **Audit Trail**: Separate table for trust status changes
 

@@ -183,6 +183,8 @@ const permissions: BTPTrustPermissions = [
   { name: 'detail:address', required: false },
 ];
 const issuedAt = new Date().toISOString();
+// The request document's id, kept on the record as requestId (since 1.2, on every trust between two identities).
+const requestId = crypto.randomUUID();
 
 // The requester's own record: pending until answered.
 await trustStore.create(
@@ -190,6 +192,7 @@ await trustStore.create(
     senderId: vendor,
     receiverId: client,
     status: 'pending',
+    requestId,
     // ...the rest of the trust record
     permissions: trustPermissionsFromRequest({ permissions, issuedAt }),
   },
@@ -210,7 +213,7 @@ const { payload, error } = await signEncrypt(
     entityType: 'organisation',
     given: ['detail:legalName', 'detail:address'],
     document: {
-      id: crypto.randomUUID(),
+      id: requestId,
       name: 'Vendor Pty Ltd',
       email: 'billing@vendor.example',
       reason: 'To send you invoices',
@@ -390,7 +393,7 @@ A Transporter handler cannot choose the answer the sender gets. If it throws, th
 
 ## Changing a trust later
 
-Either side of an active trust can ask for a different set later: a `TRUST_REQ` with `change: true`, listing the **whole** set now wanted. It is the one trust request an active trust takes.
+Either side of an active trust can ask for a different set later: a `TRUST_REQ` with `change: true`, listing the **whole** set now wanted. An active trust takes one other request: a renewal of a trust its requester ended, which names it by its `requestId` ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). A renewal is a new request, not a change.
 
 - The receiving platform saves a change it takes as `pendingChange` on its own record, until its user answers. `trustPermissionsFromRequest(request, current)` does this for the requester's record: the trust keeps running on its old grant meanwhile.
 - **One at a time:** a second change while one is pending is refused, as is a change to a trust that is not active.

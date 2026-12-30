@@ -68,6 +68,8 @@ has a limit.
 Since 1.2, the request's envelope field `renews`, the request id of
 the trust it renews ([Renewing a trust](./transporter-artifact.md#renewing-a-trust)),
 is at most 100 characters, `BTPS_FIELD_LIMITS.trustRequest.renews`.
+A trust record's `requestId`, also since 1.2, is the request's `id`, so it
+is at most 100 characters too (`BTPS_FIELD_LIMITS.trustRequest.id`).
 
 ### Trust response (`TRUST_RES`)
 

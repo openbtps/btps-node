@@ -407,6 +407,36 @@ Receiver → Sender: Trust Response BTPS Artifact
 }
 ```
 
+**A renewing request**, since 1.2: the same vendor ended that trust on its own side and asks for it again. `renews` names the `id` of the request the trust came from, which the client's record keeps as `requestId`. It is a whole new request with a new `id`, so it asks for its permissions afresh, and it never carries `change` ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust)):
+
+```json btps=transporter
+{
+  "version": "1.2.0",
+  "id": "5c9d1e72-4a6b-4f3c-8d20-7e1f3a5b9c64",
+  "issuedAt": "2026-12-01T09:00:00.000Z",
+  "type": "TRUST_REQ",
+  "from": "billing$vendor.com",
+  "to": "pay$client.com",
+  "selector": "btps1",
+  "permissions": [{ "name": "send:invoice", "required": true }],
+  "entityType": "organisation",
+  "renews": "1e5a7b3f-9c2d-4f8b-a04e-3d6c8b0a2f15",
+  "document": {
+    "id": "5c9d1e72-4a6b-4f3c-8d20-7e1f3a5b9c64",
+    "name": "Vendor Corp",
+    "email": "billing@vendor.com",
+    "reason": "To send monthly invoices again",
+    "phone": "+1-555-0123"
+  },
+  "signature": {
+    "algorithmHash": "sha256",
+    "value": "BASE64-SIGNATURE",
+    "fingerprint": "BASE64-FINGERPRINT"
+  },
+  "encryption": null
+}
+```
+
 ### 2. Trust Response Artifact
 
 **Purpose**: Respond to trust requests with accept, reject, or block decision.

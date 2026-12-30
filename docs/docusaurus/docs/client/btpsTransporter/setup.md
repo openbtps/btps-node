@@ -378,7 +378,7 @@ if (result.error) {
       console.error('No active trust with this recipient - send a trust request first');
       break;
     case 'BTP_ERROR_TRUST_EXPIRED':
-      console.error('Trust has expired - ask the recipient to renew it');
+      console.error('Trust has expired - send a new trust request');
       break;
     case 'BTP_ERROR_VALIDATION':
       console.error('Artifact validation failed');
