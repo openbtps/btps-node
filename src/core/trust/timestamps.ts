@@ -20,7 +20,7 @@ import { BTP_ERROR_VALIDATION } from '@core/error/constant.js';
 import { DEFAULT_MAX_ARTIFACT_AGE_SECONDS } from '@core/server/constants/btps-protocol.js';
 import type { BTPTransporterArtifact } from '@core/server/types.js';
 import { cosignatureSha256 } from './cosignatures.js';
-import type { BTPAgreementStatement, BTPCosignature, BTPCosignatureTimestamp } from './types.js';
+import type { BTPCosignature } from './types.js';
 
 const SHA256 = '2.16.840.1.101.3.4.2.1';
 const TST_INFO = '1.2.840.113549.1.9.16.1.4';
@@ -258,27 +258,5 @@ export const cosignatureTimestampsProblem = async (
   return undefined;
 };
 
-/**
- * Since 1.2: why the timestamp beside an opened cosignature does not fit its statement, or undefined, where the
- * statement is opened (decryptVerify): its token, from `timestamps`, is there, and its time is no earlier than the
- * statement's `signedAt` less `maxSkewSeconds` (`DEFAULT_MAX_ARTIFACT_AGE_SECONDS` unless given). The token's own
- * rules are checked on receipt (cosignatureTimestampsProblem).
- */
-export const statementTimestampProblem = async (
-  cosignature: BTPCosignature,
-  statement: Pick<BTPAgreementStatement, 'signedAt'>,
-  timestamps: readonly BTPCosignatureTimestamp[] | undefined,
-  options: { maxSkewSeconds?: number } = {},
-): Promise<string | undefined> => {
-  const sha256 = cosignatureSha256(cosignature);
-  const token = timestamps?.find(({ cosignatureSha256: named }) => named === sha256)?.token;
-  if (token === undefined) return "a cosignature's timestamp is missing";
-  const { time } = await timestampFacts(token, sha256);
-  const earliest =
-    Date.parse(statement.signedAt) -
-    (options.maxSkewSeconds ?? DEFAULT_MAX_ARTIFACT_AGE_SECONDS) * 1000;
-  if (time === undefined || !(Date.parse(time) >= earliest)) {
-    return "a timestamp's time is no earlier than its statement's signedAt, less the time window";
-  }
-  return undefined;
-};
+// Since 1.2: where a statement is opened, its token's time is read without the certificate library (timestampTime.ts).
+export { statementTimestampProblem } from './timestampTime.js';
