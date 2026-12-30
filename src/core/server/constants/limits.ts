@@ -109,7 +109,7 @@ export const BTPS_FIELD_LIMITS = {
   recipientName: 200,
   // Since 1.2, under 1.2.0: a document's BoundView, its signed canvas. Sizes in bytes. `pageHeight` is the whole
   // canvas, every page of it (`breaks` cut it into pages), and `position` bounds every coordinate and size on it.
-  // Since 1.2.0-rc.3.8, room for a long invoice: about 5,000 text elements over about 30 A4 pages.
+  // Room for a long invoice: about 5,000 text elements over about 30 A4 pages.
   boundView: {
     json: 1.5 * 1024 * 1024,
     pageWidth: 2000,

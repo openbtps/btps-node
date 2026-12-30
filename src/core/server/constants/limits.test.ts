@@ -17,7 +17,7 @@ describe('BTPS_FIELD_LIMITS', () => {
     expect(fromBoundView).toEqual(fromRoot);
   });
 
-  it("holds a BoundView to rc.3.8's limits: a long invoice over about 30 pages", () => {
+  it('holds a BoundView to limits that fit a long invoice over about 30 pages', () => {
     expect(BTPS_FIELD_LIMITS.boundView).toMatchObject({
       json: 1_572_864,
       pageHeight: 40_000,

@@ -126,6 +126,33 @@ describe('key facts', () => {
     });
   });
 
+  it('counts every character a text shows against the budget, to the last: one over it fails', () => {
+    // Three key facts, the last a 200-character description in one format. The id costs 7 (its format, its text and
+    // its 5 characters), the total 12, the description's format 1: 20. Then each text that writes the description
+    // costs 201, so 2,487 of them stay within the budget (499,907) and 2,488 pass it (500,108), inside the last format.
+    const document = {
+      ...invoice,
+      lineItems: {
+        columns: ['Item', 'Amount'],
+        roles: { Item: 'description' },
+        rows: [{ Item: 'A'.repeat(200), Amount: 145200 }],
+      },
+    };
+    const [id, , total] = facts();
+    const tooComplex = { check: 'keyFacts', message: 'it is too complex to check its key facts' };
+    const drawn = (count: number) => [
+      id,
+      total,
+      ...Array.from({ length: count }, () => ({ ...text('lineItems.rows.0.Item'), y: 100 })),
+    ];
+    const problems = (count: number) => {
+      const result = check(drawn(count), document);
+      return result.show ? [] : result.problems;
+    };
+    expect(problems(2487)).not.toContainEqual(tooComplex);
+    expect(problems(2488)).toContainEqual(tooComplex);
+  });
+
   it('fails a BoundView too costly to match to its key facts, quickly: a format of its own for every text', () => {
     // 20,000 key facts, each tried in 5,000 formats: 100,000,000 steps without the budget.
     const texts = Array.from({ length: 5000 }, (_, at) => ({

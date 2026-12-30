@@ -13,7 +13,7 @@
  * draws one: a sheet per A4 page, a heading band of labels on each page, a
  * row of five bound values (description, quantity, unit price, tax, amount)
  * with a rule under it and every other row shaded, and the totals at the end.
- * Measured at rc.3.7's caps (1,000 text elements) and at rc.3.8's (5,000
+ * Measured at the earlier cap (1,000 text elements) and at 1.2's (5,000
  * text elements, about 25 pages). `yarn bench bench/boundView.bench.ts` runs it.
  */
 
@@ -228,8 +228,8 @@ const schema = processBtpDocSchema('BTPS_DOC', '1.2.0');
 if (!schema) throw new Error('no schema for BTPS_DOC');
 
 for (const [name, cap] of [
-  ['rc.3.7 cap', 1000],
-  ['rc.3.8 cap', limits.textElements],
+  ['the earlier cap', 1000],
+  ['the cap', limits.textElements],
 ] as const) {
   const invoice = longestWithin(cap);
   const view = invoice.boundView;

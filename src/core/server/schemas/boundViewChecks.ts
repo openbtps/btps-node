@@ -531,6 +531,13 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
   // Each fact is written in each format its kind is drawn in, and each text that writes it marks what it shows: that is
   // the work, counted, and a BoundView that needs more than KEY_FACTS_WORK_LIMIT of it is not shown.
   let factsWork = 0;
+  /** Counts `work`; true, with the problem, once the work passes the budget. */
+  const overBudget = (work: number): boolean => {
+    factsWork += work;
+    if (factsWork <= KEY_FACTS_WORK_LIMIT) return false;
+    problems.push({ check: 'keyFacts', message: 'it is too complex to check its key facts' });
+    return true;
+  };
   facts: for (const field of keyFacts(document)) {
     const value = boundValue(document, field);
     if (value === undefined) continue;
@@ -538,10 +545,7 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
     // Each way the fact is written on the page, and which of its characters are shown that way.
     const ways = new Map<string, { written: string[]; shown: boolean[] }>();
     for (const [key, format] of formatsOf.get(value.kind) ?? []) {
-      if (++factsWork > KEY_FACTS_WORK_LIMIT) {
-        problems.push({ check: 'keyFacts', message: 'it is too complex to check its key facts' });
-        break facts;
-      }
+      if (overBudget(1)) break facts;
       const written = writtenValue(value, { format, field } as TextElement['bind']);
       if (written === '') continue;
       for (const { element, markdown: its } of writers.get(
@@ -553,7 +557,7 @@ export const checkBoundView = (document: Doc, view: BTPBoundView): BTPBoundViewR
           shown: [...written].map(() => false),
         };
         const [from, to] = element.bind.range ?? [0, way.written.length];
-        factsWork += 1 + Math.max(0, Math.min(to, way.written.length) - from);
+        if (overBudget(1 + Math.max(0, Math.min(to, way.written.length) - from))) break facts;
         for (let at = from; at < Math.min(to, way.written.length); at++) way.shown[at] = true;
         ways.set(key, way);
       }
