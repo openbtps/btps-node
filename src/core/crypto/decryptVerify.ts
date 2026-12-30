@@ -7,13 +7,22 @@
 import { decryptBtpPayload, decryptBtpPayloadWithDecrypter, verifySignature } from './index.js';
 import { BTPCryptoResponse, BTPDecryptionKey, VerifyEncryptedPayload } from './types.js';
 import { BTPErrorException } from '@core/error/index.js';
-import { BTP_ERROR_SIG_VERIFICATION } from '@core/error/constant.js';
+import {
+  BTP_ERROR_COSIGNATURE_TIMESTAMP,
+  BTP_ERROR_SIG_VERIFICATION,
+} from '@core/error/constant.js';
 import { boundViewResultOf } from '@core/server/schemas/boundViewChecks.js';
 import { checkDecryptedDocument, type BTPDocumentCheckOptions } from './documentChecks.js';
 import isEmpty from 'lodash/isEmpty.js';
 import { sameIdentity } from '@core/server/schemas/helpers.js';
 import { openCosignature } from '@core/trust/cosignatures.js';
-import type { BTPAgreementRef, BTPAgreementStatement, BTPCosignature } from '@core/trust/types.js';
+import { statementTimestampProblem } from '@core/trust/timestampTime.js';
+import type {
+  BTPAgreementRef,
+  BTPAgreementStatement,
+  BTPCosignature,
+  BTPCosignatureTimestamp,
+} from '@core/trust/types.js';
 
 const genDecryptError = (error: BTPErrorException) => ({
   payload: undefined,
@@ -119,6 +128,8 @@ export const decryptVerify = async <T = unknown>(
  * Since 1.2: the statements in an event's cosignatures, by position: each one the receiver (`to`) is a
  * recipient of, opened with its key and held to its cosignature (openCosignature), and null for one it is not. They
  * must all name the document the opened event is about. An error when one that is the receiver's does not hold.
+ * Since 1.2, each one opened has its timestamp beside it, dated no earlier than its statement's `signedAt` less the
+ * time window (statementTimestampProblem): `BTP_ERROR_COSIGNATURE_TIMESTAMP` when not.
  */
 const openedCosignatures = async (
   artifact: Record<string, unknown>,
@@ -169,6 +180,19 @@ const openedCosignatures = async (
     });
     if (result !== undefined && 'problem' in result)
       return fail(`a cosignature for you: ${result.problem}`);
+    if (result !== undefined) {
+      const timestamps = artifact.timestamps as BTPCosignatureTimestamp[] | undefined;
+      const late = await statementTimestampProblem(cosignature, result.statement, timestamps);
+      if (late) {
+        return new BTPErrorException(
+          {
+            ...BTP_ERROR_COSIGNATURE_TIMESTAMP,
+            message: `${BTP_ERROR_COSIGNATURE_TIMESTAMP.message}: ${late}`,
+          },
+          { meta: { reason: late } },
+        );
+      }
+    }
     statements.push(result === undefined ? null : result.statement);
   }
   return statements;

@@ -12,6 +12,8 @@ slug: platform-checks
 
 **Why.** The server stays the same for every platform; what a platform keeps, and how, stays its own. Each check is off until the platform adds it, with its own lookup.
 
+**`isKnownArtifact` is the store's answer, not middleware's.** The server asks it inside its trust check, for every `BTPS_EVENT` and `DETAILS_RES`. Middleware runs before and after that check and can only add a refusal, so it cannot turn the store's "no" into an acceptance. Your trust store answers from the artifacts your platform sent and received: give `JsonTrustStore` an `isKnownArtifact` callback (since 1.2), or implement the method in your own store (see [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows)). The checks below refuse, so they stay middleware.
+
 ## The flow
 
 ```mermaid
@@ -178,7 +180,7 @@ The feature journey (`tests/e2e/features.e2e.test.ts`) checks that a caching res
 | The server checks                                     | Your platform checks                                                                      |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | structure, by the artifact's kind; size, age, version | an invoice's events: `eventChainCheck`                                                    |
-| signatures, delegations, attestations, cosignatures   | details responses against the requests you sent: `detailsResponseCheck`                   |
+| signatures, delegations, attestations, cosignatures and their timestamp tokens | details responses against the requests you sent: `detailsResponseCheck` |
 | the trust and its permissions; `isKnownArtifact`      | an agreement's order: `agreementOrderCheck`, then `agreementStatementProblem` once opened |
 | in-flight, invalid-line and size limits               | your own limits: `detailsRequestLimit`                                                    |
 

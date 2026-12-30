@@ -11,6 +11,17 @@ import { BTPErrorException } from '@core/error/index.js';
 import { StorageStoreOptions } from '@core/storage/types.js';
 import { JsonStorageStore } from '@core/storage/JsonStorageStore.js';
 
+/** Since 1.2: what `isKnownArtifact` is asked: whether an artifact with this id passed between these two identities. */
+export type BTPKnownArtifactQuery = { artifactId: string; from: string; to: string };
+
+/**
+ * Since 1.2: a JsonTrustStore's options. `isKnownArtifact` answers the store's own question from wherever the
+ * platform keeps the artifacts it sent and received: this store keeps trust records, not artifacts.
+ */
+export interface JsonTrustStoreOptions extends StorageStoreOptions {
+  isKnownArtifact?: (query: BTPKnownArtifactQuery) => boolean | Promise<boolean>;
+}
+
 /**
  * JSON-based TrustStore for self-hosted environments.
  * Uses a Map internally for fast lookup and persists trust records to a single JSON file.
@@ -20,8 +31,12 @@ class JsonTrustStore
   extends JsonStorageStore<BTPTrustRecord>
   implements AbstractTrustStore<BTPTrustRecord>
 {
-  constructor(options: StorageStoreOptions) {
-    super(options);
+  private readonly knownArtifact?: JsonTrustStoreOptions['isKnownArtifact'];
+
+  constructor(options: JsonTrustStoreOptions) {
+    const { isKnownArtifact, ...storage } = options;
+    super(storage);
+    this.knownArtifact = isKnownArtifact;
   }
 
   /**
@@ -62,13 +77,18 @@ class JsonTrustStore
   }
 
   /**
-   * This store keeps trust records only, not artifacts, so it knows of none
-   * and a server using it as is accepts no `BTPS_EVENT`, and since 1.2 no
-   * `DETAILS_RES`. To accept them, extend it and answer from wherever the
-   * platform keeps delivered artifacts.
+   * This store keeps trust records only, not artifacts. Since 1.2 it answers with the `isKnownArtifact` callback it
+   * was given, from wherever the platform keeps the artifacts it sent and received. Without one, or when the
+   * callback throws or answers anything but true, it knows of none: a server using it then accepts no `BTPS_EVENT`,
+   * and no `DETAILS_RES`.
    */
-  async isKnownArtifact(): Promise<boolean> {
-    return false;
+  async isKnownArtifact(query: BTPKnownArtifactQuery): Promise<boolean> {
+    if (!this.knownArtifact) return false;
+    try {
+      return (await this.knownArtifact(query)) === true;
+    } catch {
+      return false;
+    }
   }
 }
 

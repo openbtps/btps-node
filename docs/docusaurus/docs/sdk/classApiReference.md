@@ -90,7 +90,7 @@ server.forwardTo(handler);
 
 Forwards all verified artifacts to a custom handler function.
 
-- **handler**: `(msg: ProcessedArtifact) => Promise<void>` – Handler for incoming artifacts ([ProcessedArtifact](./typesAndInterfaces.md#processedartifact)). Since 1.2, a transporter artifact's `msg.boundView` is its document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), when the server can read the document
+- **handler**: `(msg: ProcessedArtifact) => Promise<void>` – Handler for incoming artifacts ([ProcessedArtifact](./typesAndInterfaces.md#processedartifact)). Since 1.2, a transporter artifact's `msg.boundView` is its document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), when the server can read the document, and `msg.renewsActiveTrust` is `true` on a trust request that renews a trust you hold as active ([BTPArrivalFacts](./typesAndInterfaces.md#btparrivalfacts))
 
 **Example:**
 
@@ -98,6 +98,9 @@ Forwards all verified artifacts to a custom handler function.
 server.forwardTo(async (msg) => {
   if (msg.type === 'agent') {
     console.log('Agent artifact:', msg.artifact.agentId, 'respondNow:', msg.respondNow);
+  } else if (msg.renewsActiveTrust) {
+    // Since 1.2: a renewal. Record it as a new pending request under its own id.
+    console.log('Trust request renewing an ended trust:', msg.artifact.from);
   } else {
     console.log('Transporter artifact:', msg.artifact.from);
   }
@@ -115,7 +118,7 @@ Registers a handler for specific types of incoming artifacts.
 - **type**: `'Agent' | 'Transporter'` – Type of artifact to handle
 - **handler**: Function to handle the artifact
   - For Agent: `(artifact: BTPAgentArtifact & { respondNow: boolean }, resCtx: ArtifactResCtx) => void`
-  - For Transporter: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult) => void | Promise<void>`. Since 1.2, `boundView` is the document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), checked once the signature and trust are, for a document the server can read; absent when there is none
+  - For Transporter: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult, arrival?: BTPArrivalFacts) => void | Promise<void>`. Since 1.2, `boundView` is the document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), checked once the signature and trust are, for a document the server can read; absent when there is none. Since 1.2, `arrival` ([`BTPArrivalFacts`](./typesAndInterfaces.md#btparrivalfacts)) says what else the server found: `renewsActiveTrust: true` on a trust request that renews a trust you hold as active, which you record as a new pending request under its own id ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The same flag is on the `ProcessedArtifact` a `forwardTo` handler and onArtifact middleware get
 
 The server answers a transporter artifact with success only after every Transporter handler has returned, so a handler should return once the artifact is safely stored or queued. If a handler throws, the sender gets an error instead and can send again.
 
@@ -136,8 +139,10 @@ server.onIncomingArtifact('Agent', (artifact, resCtx) => {
 });
 
 // Handle transporter artifacts
-server.onIncomingArtifact('Transporter', (artifact) => {
+server.onIncomingArtifact('Transporter', (artifact, boundView, arrival) => {
   console.log('Transporter message from:', artifact.from);
+  // Since 1.2: a trust request that renews a trust you hold as active
+  if (arrival?.renewsActiveTrust) console.log('A renewal: record it as a new pending request');
 });
 ```
 
@@ -538,7 +543,7 @@ await agent.openResult(entry);
 Since 1.2. Opens an encrypted query result with this device's own key, through the `agentKey` its provider wrapped for it (`wrapForAgent`). Since 1.2, it also opens the statements in the artifact's [cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) through `agentKey.cosignatureKeys`, and takes an unencrypted artifact when its `agentKey` has `cosignatureKeys`.
 
 - It refuses an `agentKey` wrapped to a key other than the one this device holds, before anything is looked up: that is a device that has not finished moving to a new key.
-- It then checks who signed the artifact as sent, with the signature steps a server runs on arrival (`verifyTransporterSignature`): the sender's own key, or, for an artifact sent through a delegation, the delegation, its attestation, and the delegated agent's signature. Each key is found as a server finds it: from the agent's `keyResolver`; given none, from DNS, then, when DNS has no record for it, from the signer's host, at the signature's selector, asking as the agent's own identity (`to`). So a document from a hosted sender, whose key is not in DNS, opens. Unlike a server, it checks no key chain (it passes no `keyChains`): a key rotated away or expired is refused only once DNS or the host no longer gives it ([Checking keys on arrival](../protocol/specifications/key-rotation.md#checking-keys-on-arrival)). Then it decrypts and checks the document as `decryptVerify` does, passing `agentKey.key` and `agentKey.cosignatureKeys`: the opened statements are in the result's `cosigned`. A cosignature addressed to the identity with no key for it is refused (`BTP_ERROR_SIG_VERIFICATION`).
+- It then checks who signed the artifact as sent, with the signature steps a server runs on arrival (`verifyTransporterSignature`): the sender's own key, or, for an artifact sent through a delegation, the delegation, its attestation, and the delegated agent's signature. Each key is found as a server finds it: from the agent's `keyResolver`; given none, from DNS, then, when DNS has no record for it, from the signer's host, at the signature's selector, asking as the agent's own identity (`to`). So a document from a hosted sender, whose key is not in DNS, opens. Unlike a server, it checks no key chain (it passes no `keyChains`): a key rotated away or expired is refused only once DNS or the host no longer gives it ([Checking keys on arrival](../protocol/specifications/key-rotation.md#checking-keys-on-arrival)). Then it decrypts and checks the document as `decryptVerify` does, passing `agentKey.key` and `agentKey.cosignatureKeys`: the opened statements are in the result's `cosigned`. A cosignature addressed to the identity with no key for it is refused (`BTP_ERROR_SIG_VERIFICATION`), and, since 1.2, so is an opened statement whose token is missing or dated earlier than its `signedAt` less 300 seconds (`BTP_ERROR_COSIGNATURE_TIMESTAMP`), as `decryptVerify` refuses it.
 
 - **entry**: [BTPQueryResultEntry](./typesAndInterfaces.md#btpqueryresultentry) – A result with `agentKey`
 - **Returns**: `Promise<BTPCryptoResponse<BTPDocType | string>>` – The artifact with its document decrypted, or the error
@@ -864,7 +869,7 @@ const auth = new BtpsAuthentication({
 await auth.createAgent(options, decryptBy);
 ```
 
-Creates an agent and associated trust record.
+Creates an agent and associated trust record. A device's record comes from no trust request, so it has no `requestId`, and it is never renewed with `renews`.
 
 - **options**: [CreateAgentOptions](./typesAndInterfaces.md#createagentoptions) – Agent creation options
 - **decryptBy**: `string` – The identity the device's documents are encrypted to, returned to the device as `decryptBy`
@@ -1713,11 +1718,11 @@ const filtered = await store.getAll('receiver-id');
 await store.isKnownArtifact({ artifactId, from, to });
 ```
 
-Answer whether an artifact with this id passed between these two identities, in either direction. The server asks this for every `BTPS_EVENT`, using the event's `relatesTo`, and refuses the event unless the answer is `true` (`BTP_ERROR_EVENT_UNRELATED` in the server's context, `BTP_ERROR_TRUST_NOT_ALLOWED` on the wire). Only the platform knows which artifacts it delivered, so every trust store must implement it. A store that always answers `false` accepts no events (see [Lifecycle Event](../protocol/specifications/transporter-artifact.md#4-lifecycle-event-btps_event)). Since 1.2, the server asks it the same for every `DETAILS_RES`, using the response's `relatesTo` with `from` and `to` as the request's, and refuses with `BTP_ERROR_PERMISSION` a response to a request it does not know (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)).
+Answer whether an artifact with this id passed between these two identities, in either direction. The server asks this for every `BTPS_EVENT`, using the event's `relatesTo`, and refuses the event unless the answer is `true` (`BTP_ERROR_EVENT_UNRELATED` in the server's context, `BTP_ERROR_TRUST_NOT_ALLOWED` on the wire). Only the platform knows which artifacts it delivered, so every trust store must implement it. A store that always answers `false` accepts no events (see [Lifecycle Event](../protocol/specifications/transporter-artifact.md#4-lifecycle-event-btps_event)). Since 1.2, the server asks it the same for every `DETAILS_RES`, using the response's `relatesTo` with `from` and `to` as the request's, and refuses with `BTP_ERROR_PERMISSION` a response to a request it does not know (see [Details refresh](../protocol/specifications/transporter-artifact.md#details-refresh)). Since 1.2, `JsonTrustStore` answers with a callback it is given (see [JsonTrustStore.isKnownArtifact](#isknownartifact-1)).
 
-- **artifactId**: `string` – the event's `relatesTo`: the `id` of the `BTPS_DOC` artifact that delivered the invoice
-- **from**: `string` – the event's sender
-- **to**: `string` – the event's receiver
+- **artifactId**: `string` – for a `BTPS_EVENT`, the event's `relatesTo`: the `id` of the `BTPS_DOC` artifact that delivered the invoice. Since 1.2, for a `DETAILS_RES`, the response's `relatesTo`: the `id` of the `DETAILS_REQ` it answers
+- **from**: `string` – for a `BTPS_EVENT`, the event's sender. Since 1.2, for a `DETAILS_RES`, the request's sender (the response's receiver)
+- **to**: `string` – for a `BTPS_EVENT`, the event's receiver. Since 1.2, for a `DETAILS_RES`, the request's receiver (the response's sender)
 - **Returns**: `Promise<boolean>`
 
 **Example:**
@@ -1760,15 +1765,19 @@ import { JsonTrustStore } from '@btps/sdk/trust';
 ### constructor
 
 ```ts
-new JsonTrustStore(options: StorageStoreOptions)
+new JsonTrustStore(options: JsonTrustStoreOptions)
 ```
 
-- **options**: [StorageStoreOptions](./typesAndInterfaces.md#storagestoreoptions) – Trust store configuration
+- **options**: [JsonTrustStoreOptions](./typesAndInterfaces.md#jsontruststoreoptions) – Trust store configuration: [StorageStoreOptions](./typesAndInterfaces.md#storagestoreoptions) and, since 1.2, an optional `isKnownArtifact` callback (see [isKnownArtifact](#isknownartifact-1) below)
 
 **Example:**
 
 ```js
-const trustStore = new JsonTrustStore({ connection: './trust.json' });
+const trustStore = new JsonTrustStore({
+  connection: './trust.json',
+  // Since 1.2: from wherever your platform keeps the artifacts it sent and received
+  isKnownArtifact: ({ artifactId, from, to }) => myArtifacts.isBetween(artifactId, from, to),
+});
 ```
 
 ### getById
@@ -1865,9 +1874,16 @@ const filtered = await trustStore.getAll('receiver-id');
 await trustStore.isKnownArtifact({ artifactId, from, to });
 ```
 
-Always `false`: this store keeps trust records, not artifacts, so a server using it as is accepts no `BTPS_EVENT`. To accept events, extend it and answer from wherever your platform keeps the artifacts it delivered (see [AbstractTrustStore.isKnownArtifact](#isknownartifact)).
+This store keeps trust records, not artifacts. Since 1.2 it answers with the `isKnownArtifact` callback in its options ([JsonTrustStoreOptions](./typesAndInterfaces.md#jsontruststoreoptions)), asked exactly the query ([BTPKnownArtifactQuery](./typesAndInterfaces.md#btpknownartifactquery)):
 
-**Example:**
+- **Without a callback** it knows of none: a server using it accepts no `BTPS_EVENT` and no `DETAILS_RES`.
+- **A callback that throws, rejects, or answers anything but `true`** gives `false`.
+
+The server asks this inside its trust check, so middleware cannot stand in for it. See [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows).
+
+- **Returns**: `Promise<boolean>`
+
+A platform can still extend the store and override the method instead (see [AbstractTrustStore.isKnownArtifact](#isknownartifact)):
 
 ```js
 class MyTrustStore extends JsonTrustStore {

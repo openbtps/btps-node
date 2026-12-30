@@ -10,7 +10,9 @@
  * btps-verify-evidence: check a BTPS agreement's evidence bundle offline, with
  * no provider and no network, and print what it shows. It reports facts,
  * never a verdict. The keys are the bundle's own, not confirmed online: it
- * prints each one's fingerprint for a reader to check.
+ * prints each one's fingerprint for a reader to check. Since 1.2 it names
+ * each signer by its agreement entry's name and email, an email signer by the
+ * name it signed with, and each timestamp token's authority.
  *
  *   npx -p @btps/sdk btps-verify-evidence <bundle.json> [--json] [--timestamp-root <ca.pem>]...
  *     [--anchor <fingerprint>]... [--operator <domain>=<fingerprint>]... [--online <your-identity>]

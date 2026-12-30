@@ -28,8 +28,10 @@ import {
   addresses,
   agreements,
   boundViewChecks,
+  agreementCosignatureTimestamps,
   agreementKeyChains,
   agreementTimestamps,
+  testAuthority,
   details,
   deviceKeyProof,
   documents,
@@ -42,6 +44,7 @@ import {
   sync,
   timeWindow,
   trustPermissions,
+  trustRenewal,
   versions,
   withKeyFacts,
 } from './protocol-vectors.mjs';
@@ -266,6 +269,7 @@ write('sync.vectors.json', sync());
 write('responses.vectors.json', responses());
 write('trust-permissions.vectors.json', trustPermissions());
 write('details.vectors.json', details());
+write('trust-renewal.vectors.json', trustRenewal());
 // The originator and the guarantor sign with the existing signing keys. The
 // wrap key is only encrypted to, so the other signer, a device and the
 // operator that delegates it get keys of their own, made here.
@@ -276,8 +280,11 @@ const agreementSet = agreements({
   device: newKeyPair(),
   operator: newKeyPair(),
 });
-// Timestamped bundles: a test authority, made at generation, signs real RFC 3161 tokens.
-agreementSet.bundles.push(...(await agreementTimestamps(agreementSet)));
+// A test authority, made at generation, signs real RFC 3161 tokens: for timestamped bundles, and,
+// since 1.2, beside every cosignature an artifact carries, with the receipt cases for them.
+const authority = await testAuthority();
+agreementSet.bundles.push(...(await agreementTimestamps(agreementSet, authority)));
+await agreementCosignatureTimestamps(agreementSet, authority);
 // Key chain bundles: the bank and the guarantor rotate to keys made here, and the
 // guarantor's operator, with a key made here too, answers for its chain; so does a
 // forger, with a key of its own.

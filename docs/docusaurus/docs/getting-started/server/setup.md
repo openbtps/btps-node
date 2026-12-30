@@ -30,7 +30,7 @@ Update your `package.json` to use ES modules:
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@btps/sdk": "^1.2.0-rc.3.6"
+    "@btps/sdk": "^1.2.0-rc.3.8"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -57,10 +57,22 @@ import { JsonTrustStore } from '@btps/sdk/trust';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
+// Every artifact your platform sent or received, by its id: add to it as you send and receive.
+const exchanged = new Map<string, { from: string; to: string }>();
+
+// Since 1.2: whether an artifact passed between these two, in either direction.
+// Without it the server accepts no lifecycle event (see below).
+function isKnownArtifact({ artifactId, from, to }: { artifactId: string; from: string; to: string }) {
+  const seen = exchanged.get(artifactId);
+  if (!seen) return false;
+  return (seen.from === from && seen.to === to) || (seen.from === to && seen.to === from);
+}
+
 // Initialize trust store for development
 const trustStore = new JsonTrustStore({
   connection: join(process.cwd(), 'data', 'trust.json'),
   entityName: 'trusted_senders',
+  isKnownArtifact,
 });
 
 // Server identity configuration (required)
@@ -118,6 +130,8 @@ process.on('SIGTERM', () => {
 
 startServer();
 ```
+
+**Events need `isKnownArtifact`.** A server accepts a `BTPS_EVENT` (such as a payment on an invoice) only when the trust store knows the artifact it is about. `JsonTrustStore` keeps trust records, not artifacts, so it answers with the `isKnownArtifact` callback you give it. Without one, the server accepts no events. The `Map` above is lost on restart: in production, answer from your database (see [Which artifacts your platform knows](./dataStorageSupport.md#which-artifacts-your-platform-knows)).
 
 Every server setting's default and minimum, and the field limits every server enforces, are on [Limits](../../protocol/specifications/limits.md).
 
@@ -283,6 +297,7 @@ const server = new BtpsServer({
   trustStore: new JsonTrustStore({
     connection: process.env.TRUST_STORE_PATH || './data/trust.json',
     entityName: process.env.TRUST_STORE_ENTITY || 'trusted_senders',
+    isKnownArtifact, // as above
   }),
   port: parseInt(process.env.PORT || '3443'),
   tlsOptions: {

@@ -19,6 +19,7 @@ import { deflateSync } from 'node:zlib';
 import type { BTPBoundView, BTPBoundViewResult } from '../../src/core/server/schemas/boundView.js';
 import type { BTPTransporterArtifact } from '../../src/core/server/types.js';
 import { BTP_ERROR_SIG_VERIFICATION, BTP_ERROR_VALIDATION } from '../../src/core/error/index.js';
+import { BTPS_FIELD_LIMITS } from '../../src/core/server/constants/limits.js';
 import { boundViewToSvg, renderBoundView } from '../../packages/boundview/src/index.js';
 import {
   chrome,
@@ -352,8 +353,13 @@ describe.skipIf(!chrome)('attacks on a BoundView', () => {
       expect((await send(real)).status?.ok).toBe(true);
     }, 60_000);
 
-    it('refuses a BoundView larger than 384 KiB', async () => {
-      const filler: Element[] = Array.from({ length: 800 }, (_, i) => ({
+    it('refuses a BoundView larger than its limit as JSON (1.5 MiB)', async () => {
+      // Each label is more than 500 bytes: enough of them pass the limit, and stay within the count of text elements.
+      const count = Math.ceil(BTPS_FIELD_LIMITS.boundView.json / 500);
+      expect(count + real.boundView.elements.length).toBeLessThan(
+        BTPS_FIELD_LIMITS.boundView.textElements,
+      );
+      const filler: Element[] = Array.from({ length: count }, (_, i) => ({
         type: 'label',
         text: 'x'.repeat(500),
         x: 0,

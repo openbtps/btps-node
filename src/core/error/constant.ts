@@ -109,6 +109,18 @@ export const BTP_ERROR_AGREEMENT_ORDER: BTPError = {
   status: 400,
 };
 
+/**
+ * Since 1.2: a cosignature on the artifact has no RFC 3161 timestamp token beside it, has more than one, or its
+ * token does not hold: not over that cosignature's SHA-256, not signed by the certificate it carries, not a
+ * timestamp authority's certificate, or dated after the receiver's clock and its time window. Also a token beside
+ * no cosignature.
+ */
+export const BTP_ERROR_COSIGNATURE_TIMESTAMP: BTPError = {
+  code: 'BTP_ERROR_COSIGNATURE_TIMESTAMP',
+  message: "A cosignature's timestamp is missing or invalid",
+  status: 400,
+};
+
 export const BTP_ERROR_RESOLVE_DNS: BTPError = {
   code: 'BTP_ERROR_RESOLVE_DNS',
   message: 'No valid DNS record found',

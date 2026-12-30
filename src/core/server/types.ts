@@ -9,6 +9,7 @@ import type { Readable } from 'stream';
 import { BTPSignature, BTPEncryption } from '@core/crypto/types.js';
 import {
   BTPCosignature,
+  BTPCosignatureTimestamp,
   BTPDetailValues,
   BTPKeyChainRecord,
   BTPTrustReqDoc,
@@ -215,6 +216,11 @@ export interface BTPTransporterArtifact extends BTPGenericArtifact<BTPDocType | 
   given?: BTPDetailPermission[];
   /** Since 1.2, on a TRUST_REQ: a change to an active trust, asking for the whole set now wanted. */
   change?: true;
+  /**
+   * Since 1.2, on a TRUST_REQ: the request id of the trust its sender ended on its own side and now
+   * asks for again. Taken only while the receiver's record is active and keeps that `requestId`.
+   */
+  renews?: string;
   /** Since 1.2, on an accepted TRUST_RES: the permission names given. */
   granted?: BTPPermissionName[];
   /** Since 1.2, on a BTPS_DOC under a trust with permissions: the type of the document it carries. */
@@ -227,6 +233,12 @@ export interface BTPTransporterArtifact extends BTPGenericArtifact<BTPDocType | 
    * carries exactly its own signer's; its originator's forwards carry those it forwards.
    */
   cosignatures?: BTPCosignature[];
+  /**
+   * Since 1.2, beside `cosignatures` and required with them: one RFC 3161 timestamp token per cosignature, matched by
+   * its SHA-256 (cosignatureSha256), which the cosignature's sender's provider asked an authority for before sending
+   * it. An originator forwards each with its cosignature exactly as received. Every BTPS server checks them on receipt.
+   */
+  timestamps?: BTPCosignatureTimestamp[];
 }
 
 export type BTPDocumentType = (typeof DOCUMENT_TYPES)[number];
@@ -237,6 +249,7 @@ export type BTPShapedField =
   | 'given'
   | 'entityType'
   | 'change'
+  | 'renews'
   | 'own'
   | 'verification';
 

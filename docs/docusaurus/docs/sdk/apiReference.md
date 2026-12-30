@@ -12,6 +12,8 @@ This reference documents all public functions exported by the BTPS SDK, except f
 
 ## Utilities (`@btps/sdk`)
 
+Since 1.2, `@btps/sdk` also exports `BTPS_FIELD_LIMITS`, the protocol's field limits ([Other protocol constants](#other-protocol-constants)).
+
 ### parseIdentity
 
 ```ts
@@ -494,7 +496,7 @@ It checks an opened document against its type's schema under the artifact's vers
 
 When it decrypts a `BTPS_EVENT`, it also checks the event as the server checks an unencrypted one: a valid lifecycle event, carried under its own `id`, about an invoice between the artifact's `from` and `to`. If not, it returns a `BTP_ERROR_VALIDATION` error and no payload.
 
-Since 1.2, when the artifact carries `cosignatures`, it holds each to the document the opened event is about, opens each one the receiver (the artifact's `to`) is a recipient of (`openCosignature`), and returns their statements in `cosigned`, by position: the statement, or `null` where the receiver is not a recipient. A cosignature that names another document, or one for the receiver that does not open or is not exactly what was signed, is a `BTP_ERROR_SIG_VERIFICATION` error, with no payload. A statement addressed to the receiver is never skipped: without `receiverKey` (left out, or `''`), an artifact with a cosignature for the receiver is refused the same way ("a cosignature for you is opened with your key: give receiverKey"). With no cosignature for the receiver, no key is needed. It does not check the cosignatures' signatures: the receiving server did, on receipt. See [Cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures).
+Since 1.2, when the artifact carries `cosignatures`, it holds each to the document the opened event is about, opens each one the receiver (the artifact's `to`) is a recipient of (`openCosignature`), and returns their statements in `cosigned`, by position: the statement, or `null` where the receiver is not a recipient. A cosignature that names another document, or one for the receiver that does not open or is not exactly what was signed, is a `BTP_ERROR_SIG_VERIFICATION` error, with no payload. A statement addressed to the receiver is never skipped: without `receiverKey` (left out, or `''`), an artifact with a cosignature for the receiver is refused the same way ("a cosignature for you is opened with your key: give receiverKey"). With no cosignature for the receiver, no key is needed. Since 1.2, each statement it opens must have its cosignature's timestamp token beside it, in the artifact's `timestamps`, dated no earlier than the statement's `signedAt` less 300 seconds (`statementTimestampProblem`); otherwise it is a `BTP_ERROR_COSIGNATURE_TIMESTAMP` error, with no payload. It does not check the cosignatures' signatures or the tokens' own rules: the receiving server did, on receipt. See [Cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) and [Timestamps](../protocol/specifications/transporter-artifact.md#timestamps).
 
 **Arguments:**
 
@@ -1474,21 +1476,21 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 | `TRANSPORTER_ACTIONS`              | The transporter artifact types: `TRUST_REQ`, `TRUST_RES`, `BTPS_DOC`, `BTPS_EVENT` and, since 1.2, `DETAILS_CHANGED`, `DETAILS_REQ`, `DETAILS_RES`                                                                                                                              |
 | `CONTROL_ACTIONS`                  | `'QUIT'`, `'PING'`                                                                                                                                                                                                                                                              |
 | `DETAILS_ARTIFACT_TYPES`           | Since 1.2: `'DETAILS_CHANGED'`, `'DETAILS_REQ'`, `'DETAILS_RES'`. Also from `@btps/sdk/trust`                                                                                                                                                                                   |
-| `PERMISSION_ENVELOPE_FIELDS`       | Since 1.2: each envelope field of trust permissions and the artifact types it is on: `permissions`, `given`, `change` on `TRUST_REQ`; `granted` on `TRUST_RES`; `entityType` on both; `documentType` on `BTPS_DOC`; `details` on the details types. Also from `@btps/sdk/trust` |
+| `PERMISSION_ENVELOPE_FIELDS`       | Since 1.2: each trust field an envelope may carry and the artifact types it may be on: `permissions`, `given`, `change`, `renews` on `TRUST_REQ`; `granted` on `TRUST_RES`; `entityType` on both; `documentType` on `BTPS_DOC`; `details` on the details types. Where a field may appear, not what a sender may do: a field elsewhere, or in a `1.1.0` artifact, is refused, and any of them stamps `1.2.0`. Also from `@btps/sdk/trust` |
 | `IDENTITY_DETAIL`                  | Since 1.2: what `detailsOwed` counts as each kind's return: `person` → `'detail:dob'`, `organisation` → `'detail:registrationNumber'`. Not a protocol rule: either kind may give either. Also from `@btps/sdk/trust`                                                            |
 
 ---
 
 ### Other protocol constants
 
-| Export                             | Value                                       | What it is                                                                                                                                                                  |
-| ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets the deprecated `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                      |
-| `BTPS_DNS_HOST_NAME_SPACE`         | `'_btps.host'`                              | The DNS name a domain's host record is published under: `_btps.host.<domain>`                                                                                               |
-| `BTPS_DNS_IDENTITY_NAME_SPACE`     | `'_btps.identity'`                          | The DNS name an identity's key is published under: `<selector>._btps.identity.<account>.<domain>`                                                                           |
-| `CURRENCY_CODES`                   | ISO 4217 codes                              | Every currency code a money field takes (`CurrencyCode`)                                                                                                                    |
-| `CURRENCY_DECIMALS`                | `{ JPY: 0, KWD: 3, ... }`                   | The decimal places of each currency whose minor unit is not two hundredths; every other code has 2. Fixed here so every receiver writes an amount the same way              |
-| `BTPS_FIELD_LIMITS`                | `{ trustRequest: { name: 200, ... }, ... }` | The longest each field may be: a text in characters, a list in entries, a record in keys. Every provider takes the same; see [Limits](../protocol/specifications/limits.md) |
+| Export                             | Value                                       | What it is                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` | `300`                                       | How far an artifact's `issuedAt` may be from a server's clock unless it sets the deprecated `maxArtifactAgeSeconds`. Also from `@btps/sdk/server/core`                                                                                                                                                                                                                       |
+| `BTPS_DNS_HOST_NAME_SPACE`         | `'_btps.host'`                              | The DNS name a domain's host record is published under: `_btps.host.<domain>`                                                                                                                                                                                                                                                                                                |
+| `BTPS_DNS_IDENTITY_NAME_SPACE`     | `'_btps.identity'`                          | The DNS name an identity's key is published under: `<selector>._btps.identity.<account>.<domain>`                                                                                                                                                                                                                                                                            |
+| `CURRENCY_CODES`                   | ISO 4217 codes                              | Every currency code a money field takes (`CurrencyCode`)                                                                                                                                                                                                                                                                                                                     |
+| `CURRENCY_DECIMALS`                | `{ JPY: 0, KWD: 3, ... }`                   | The decimal places of each currency whose minor unit is not two hundredths; every other code has 2. Fixed here so every receiver writes an amount the same way                                                                                                                                                                                                               |
+| `BTPS_FIELD_LIMITS`                | `{ trustRequest: { name: 200, ... }, ... }` | The longest each field may be: a text in characters, a list in entries, a record in keys, and a BoundView's limits (`boundView`). Every provider takes the same; see [Limits](../protocol/specifications/limits.md). Read-only. Since 1.2 also from `@btps/sdk` and the browser-safe `@btps/sdk/boundview`, the same object: import it rather than copy its numbers |
 
 Since 1.2, one value of `BTPS_FIELD_LIMITS` is not the same at every provider: `documentAttachments`, `{ standard: 20, ceiling: 1000 }`, how many attachments a `1.2.0` document carries. Every receiver takes the standard, and a provider may take more, up to the ceiling, with `maxAttachments` ([Attachments](../protocol/specifications/limits.md#attachments)).
 
@@ -1593,15 +1595,19 @@ const active = isTrustActive(trustRecord);
 ### validateTrustRequest
 
 ```ts
-validateTrustRequest(trust?: BTPTrustRecord): { isValid: boolean; error?: BTPErrorException }
+validateTrustRequest(
+  trust?: BTPTrustRecord,
+  request?: { change?: true; renews?: string },
+): { isValid: boolean; error?: BTPErrorException }
 ```
 
 **Description:**
-Validates whether a new trust request can be sent, considering current trust status, blocks, and retry timers.
+Validates whether a new trust request can be sent, considering current trust status, blocks, and retry timers. A bare request on an active trust is refused (`BTP_ERROR_TRUST_ALREADY_ACTIVE`). Since 1.2, a change (`change: true`) is taken on an active trust, one at a time. A renewal (`renews`) is taken only while the record is active and keeps that `requestId`, and is otherwise refused (`BTP_ERROR_TRUST_NOT_ALLOWED`); a blocked record and a future `retryAfterDate` refuse it too (see [Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)).
 
 **Arguments:**
 
-- `trust` (`BTPTrustRecord`, optional): The trust record to check.
+- `trust` (`BTPTrustRecord`, optional): The receiver's trust record to check.
+- `request` (`object`, optional): The request's envelope: `change` and `renews`, both since 1.2.
 
 **Returns:**
 
@@ -1611,7 +1617,7 @@ Validates whether a new trust request can be sent, considering current trust sta
 
 ```js
 import { validateTrustRequest } from '@btps/sdk/trust';
-const { isValid, error } = validateTrustRequest(trustRecord);
+const { isValid, error } = validateTrustRequest(trustRecord, artifact);
 ```
 
 ---
@@ -1734,12 +1740,12 @@ shapeTrustRequestFor11<T>(payload: T): { payload: T; shaped: BTPShaped }
 composeTrustRequestFor<T>(
   to: string,
   payload: T,
-  options?: { versionFallback?: boolean; btpMtsOptions?: ConnectionOptions }
-): Promise<{ payload: T; shaped?: BTPShaped } | { error: BTPErrorException }>
+  options?: { versionFallback?: boolean; btpMtsOptions?: Omit<ConnectionOptions, 'port' | 'host'> }
+): Promise<{ payload: T; shaped?: BTPShaped; error?: undefined } | { error: BTPErrorException }>
 ```
 
 **Description:**
-Since 1.2. `shapeTrustRequestFor11` returns a trust request as a 1.1 receiver allows: without `permissions`, `given`, `entityType` and `change`, and without `own` and `verification` in its document, restamped, with what it left out. `composeTrustRequestFor` asks the receiver's server its version (one `PING`) for a `TRUST_REQ` carrying permissions only, and shapes it for a 1.1 server, refuses it with `versionFallback: false`, or returns the error when the server cannot be asked. `signEncrypt` and `BtpsAgent` call it themselves; a platform that builds artifacts another way calls it before it signs. See [To a receiver whose server speaks 1.1](../protocol/specifications/transporter-artifact.md#trust-permissions).
+Since 1.2. `shapeTrustRequestFor11` returns a trust request as a 1.1 receiver allows: without `permissions`, `given`, `entityType`, `change` and `renews`, and without `own` and `verification` in its document, restamped, with what it left out: `shaped.leftOut` names each field it removed, so a renewal sent to a 1.1 receiver says `'renews'`, and that receiver refuses the request as already active. `composeTrustRequestFor` asks the receiver's server its version (one `PING`) for a `TRUST_REQ` carrying permissions only, and shapes it for a 1.1 server, refuses it with `versionFallback: false`, or returns the error when the server cannot be asked. `signEncrypt` and `BtpsAgent` call it themselves; a platform that builds artifacts another way calls it before it signs. See [To a receiver whose server speaks 1.1](../protocol/specifications/transporter-artifact.md#trust-permissions).
 
 ---
 
@@ -1823,7 +1829,7 @@ cosignedStatementText(statement: BTPAgreementStatement): string
 ```
 
 **Description:**
-Since 1.2. A signer's answer to an agreement, as a cosignature. `cosign` writes the statement as `cosignedStatementText` gives it, encrypts it once with AES-256-GCM, wraps the content key with RSA-OAEP (SHA-256) to each of `recipients` (the originator and every signer, the signer included, by their public keys, PEM), and signs the cosignature over that ciphertext and the text's SHA-256. With `selector`, it signs with the signer's identity key, which may be a managed key its provider holds (`signer`). On a device, leave `selector` out and give the device's key (`pemFiles`, or a keystore's `signer`): the cosignature then travels in the device's delegated artifact (`BtpsAgent`'s `event.send` with `cosignatures`), and the originator adds `delegatedArtifact` when it forwards it. The statement's `artifactId` is the id of the artifact that first delivers it, and its `previous`, in a sequential agreement, the `cosignatureSha256` of the cosignature before it. `cosign` writes the identities on the cosignature in lower case; nothing refuses another case, as addresses are compared without case. It does not check the statement: one that breaks its rules, such as a `consent` on a decline, still signs, and its recipients' `decryptVerify` refuses it (`BTP_ERROR_SIG_VERIFICATION`).
+Since 1.2. A signer's answer to an agreement, as a cosignature. `cosign` writes the statement as `cosignedStatementText` gives it, encrypts it once with AES-256-GCM, wraps the content key with RSA-OAEP (SHA-256) to each of `recipients` (the originator and every signer, the signer included, by their public keys, PEM), and signs the cosignature over that ciphertext and the text's SHA-256. With `selector`, it signs with the signer's identity key, which may be a managed key its provider holds (`signer`). On a device, leave `selector` out and give the device's key (`pemFiles`, or a keystore's `signer`): the cosignature then travels in the device's delegated artifact (`BtpsAgent`'s `event.send` with `cosignatures`, and its token in `timestamps`), and the originator adds `delegatedArtifact` when it forwards it. Since 1.2, a cosignature is sent with its RFC 3161 token beside it ([timestampRequest](#timestamprequest-timestamptokenof-timestampfacts)). The statement's `artifactId` is the id of the artifact that first delivers it, and its `previous`, in a sequential agreement, the `cosignatureSha256` of the cosignature before it. `cosign` writes the identities on the cosignature in lower case; nothing refuses another case, as addresses are compared without case. It does not check the statement: one that breaks its rules, such as a `consent` on a decline, still signs, and its recipients' `decryptVerify` refuses it (`BTP_ERROR_SIG_VERIFICATION`).
 
 `cosignatureSha256` is the SHA-256, in lowercase hex, of a cosignature's RFC 8785 form, signature included, without `delegatedArtifact`: what the next statement names as `previous`, and what timestamps and arrivals are over. `cosignatureSignedPart` is what the signer's signature is over: the cosignature without `signature` and `delegatedArtifact`. `cosignedStatementText` is the exact text a cosignature encrypts: the RFC 8785 form of `{ statement, padding }`, `padding` being `0`s up to the next multiple of `BTPS_FIELD_LIMITS.agreement.statementPaddingBucket` (4,096) characters. The same statement always gives the same text, which is how an evidence bundle keeps it. See [Cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures).
 
@@ -1845,7 +1851,7 @@ type BTPCosignatureKeyOf = (
 ```
 
 **Description:**
-Since 1.2. Why the cosignatures an artifact carries are not what they say, or `undefined`, checked as a BTPS server checks them on receipt, without decrypting: every server runs it in its signature step, and refuses with `BTP_ERROR_SIG_VERIFICATION`. Only a `BTPS_EVENT` carries them, at least one. Each is signed by its signer's key at its `selector`, or by a device its delegation vouches for; all name one document; a signer cosigns once; one that names `previous` follows the one before it. The document's originator may carry any of them, its own among them; anyone else carries only its own, whose `artifactId` is the artifact's `id`. A device's must have its delegation signed by its delegator, an attestation on a self-delegation, any attestation signed by its attestor, and its delegated artifact sent by the signer, signed by the device, and with the cosignature's `artifactId` as its `id`. `keyOf` gives the public key (PEM) of `identity` at `selector` whose fingerprint is `fingerprint`, or `undefined`: from DNS or a key chain. `forwarded` is `true` when an earlier artifact first delivered the cosignature (its `artifactId` is not the carrying artifact's `id`); the lookup then takes the key by its history, as a BTPS server does: a key since rotated away as planned still holds, and a compromised one never does. A cosignature made now (`forwarded` is `false`) is held to the live rules, the retired-key grace included. It checks no order between answers: that is `agreementOrderCheck`'s.
+Since 1.2. Why the cosignatures an artifact carries are not what they say, or `undefined`, checked as a BTPS server checks them on receipt, without decrypting: every server runs it in its signature step, and refuses with `BTP_ERROR_SIG_VERIFICATION`. Only a `BTPS_EVENT` carries them, at least one. Each is signed by its signer's key at its `selector`, or by a device its delegation vouches for; all name one document; a signer cosigns once; one that names `previous` follows the one before it. The document's originator may carry any of them, its own among them; anyone else carries only its own, whose `artifactId` is the artifact's `id`. A device's must have its delegation signed by its delegator, an attestation on a self-delegation, any attestation signed by its attestor, and its delegated artifact sent by the signer, signed by the device, and with the cosignature's `artifactId` as its `id`. `keyOf` gives the public key (PEM) of `identity` at `selector` whose fingerprint is `fingerprint`, or `undefined`: from DNS or a key chain. `forwarded` is `true` when an earlier artifact first delivered the cosignature (its `artifactId` is not the carrying artifact's `id`); the lookup then takes the key by its history, as a BTPS server does: a key since rotated away as planned still holds, and a compromised one never does. A cosignature made now (`forwarded` is `false`) is held to the live rules, the retired-key grace included. It checks no order between answers: that is `agreementOrderCheck`'s. Nor does it check the tokens beside the cosignatures: a server runs [cosignatureTimestampsProblem](#cosignaturetimestampsproblem-statementtimestampproblem) after it.
 
 ---
 
@@ -1892,7 +1898,7 @@ agreementTurnProblem(from: string, held: BTPAgreementAnswers): string | undefine
 ```
 
 **Description:**
-Since 1.2. Why an agreement's answer does not answer it, or `undefined`: the originator's platform's checks, never the server's. `agreementTurnProblem` needs only the sender: a listed signer who has not answered, and in a sequential agreement the next one, with nothing after a decline. `agreementOrderCheck` runs it in flight. `agreementOrderProblem` adds the statement's `previous`: the SHA-256 of the answer before it in a sequential agreement (its `cosignatureSha256`), and absent in an `any` one. `agreementStatementProblem` is the full check of an opened answer: `envelope` is the answer's own `from` and `to`; `answer` is the event's `eventType` and `agreement`, with its cosignature and the statement `decryptVerify` opened from it (`cosigned`); `agreement` is the receiver's copy; and `earlier` holds the cosignatures already taken, in order, each with its opened statement. The statement's `decision` is the event's `eventType`, it names this agreement (its originator, id and `contentSha256`) and its terms exactly, is its sender's own, is signed no later than `acceptance.by`, and follows the order. Signatures are not part of it: the server checked each cosignature on receipt (`cosignaturesProblem`). See [Agreement events](../protocol/specifications/transporter-artifact.md#agreement-events).
+Since 1.2. Why an agreement's answer does not answer it, or `undefined`: the originator's platform's checks, never the server's. `agreementTurnProblem` needs only the sender: a listed signer who has not answered, and in a sequential agreement the next one, with nothing after a decline. `agreementOrderCheck` runs it in flight. `agreementOrderProblem` adds the statement's `previous`: the SHA-256 of the answer before it in a sequential agreement (its `cosignatureSha256`), and absent in an `any` one. `agreementStatementProblem` is the full check of an opened answer: `envelope` is the answer's own `from` and `to`; `answer` is the event's `eventType` and `agreement`, with its cosignature and the statement `decryptVerify` opened from it (`cosigned`); `agreement` is the receiver's copy; and `earlier` holds the cosignatures already taken, in order, each with its opened statement. The statement's `decision` is the event's `eventType`, it names this agreement (its originator, id and `contentSha256`) and its terms exactly, is its sender's own, is signed no later than `acceptance.by`, and follows the order. Since 1.2, an email signer's statement (one whose entry in `acceptance.signers` has an `email`) carries its own `name`: without it, "an email signer's statement carries its name". Signatures and tokens are not part of it: the server checked each cosignature and its token on receipt (`cosignaturesProblem`, `cosignatureTimestampsProblem`). See [Agreement events](../protocol/specifications/transporter-artifact.md#agreement-events).
 
 ---
 
@@ -1972,6 +1978,7 @@ buildEvidenceBundle(
     statements: BTPAgreementStatement[];
     keyChains?: BTPEvidenceKeyChain[];
     arrivals?: BTPEvidenceArrival[];
+    timestamps?: BTPCosignatureTimestamp[]; // since 1.2
   },
   keyOf: BTPKeyOf
 ): BTPEvidenceBundle
@@ -1979,7 +1986,7 @@ describeEvidenceFacts(facts: BTPEvidenceFacts): string
 ```
 
 **Description:**
-Since 1.2. An agreement's evidence bundle, checked offline. `verifyEvidenceBundle` refuses a file that is not a bundle (`BTP_ERROR_VALIDATION`) and otherwise reports facts, never a verdict: the content's SHA-256, the originator's signature, the terms as attached, and for each statement its cosignature's signature and key kind, whether its text is the one signed (`statementMatches`), its decision, agreement, terms, deadline and order, and whether the agreement is `complete`. A statement whose text is not the one signed has no `decision`, and its terms and deadline do not hold. It uses only the keys in the bundle, each counted only when its fingerprint is its own, and names each key it checked a signature with (`originatorKey`, each statement's `key` and, for a device, `delegationKey`); `keysConfirmedOnline` is `false` unless it is checked `online` (below), so `complete` means the bundle is consistent with its own keys, not that each key was its identity's. `buildEvidenceBundle` makes one from the opened agreement, its cosignatures in the order taken, as they travelled, each one's statement as `decryptVerify` opened it (`cosigned`), which it writes as the exact text its cosignature signed (`cosignedStatementText`), and the keys `keyOf` gives; it refuses one whose key it cannot find (`BTP_ERROR_RESOLVE_PUBKEY`), and a device's cosignature without its delegated artifact (`BTP_ERROR_VALIDATION`). `describeEvidenceFacts` gives the facts as plain text, as the `btps-verify-evidence` command prints them. A statement with an RFC 3161 token in the bundle's `timestamps` gets a `timestamp` fact (see `timestampFacts`); `trustedTimestampRoots` are the PEM certificates whose timestamps the reader trusts. The deadline fact (`withinDeadline`) is judged by the statement's own `signedAt`, the signer's claim; a trusted timestamp's `time` against `acceptance.by` is independent time, which `describeEvidenceFacts` prints on the line after the statement's, as a fact and which never changes `complete`. See [The evidence bundle](../protocol/specifications/transporter-artifact.md#the-evidence-bundle).
+Since 1.2. An agreement's evidence bundle, checked offline. `verifyEvidenceBundle` refuses a file that is not a bundle (`BTP_ERROR_VALIDATION`) and otherwise reports facts, never a verdict: the content's SHA-256, the originator's signature, the terms as attached, and for each statement its cosignature's signature and key kind, whether its text is the one signed (`statementMatches`), its decision, agreement, terms, deadline and order, since 1.2 its signer's entry (`name`, `email`) and the name it signed with (`signedName`, and for an email signer `nameGiven`), and whether the agreement is `complete`, which since 1.2 needs every email signer to have named itself. A statement whose text is not the one signed has no `decision`, and its terms and deadline do not hold. It uses only the keys in the bundle, each counted only when its fingerprint is its own, and names each key it checked a signature with (`originatorKey`, each statement's `key` and, for a device, `delegationKey`); `keysConfirmedOnline` is `false` unless it is checked `online` (below), so `complete` means the bundle is consistent with its own keys, not that each key was its identity's. `buildEvidenceBundle` makes one from the opened agreement, its cosignatures in the order taken, as they travelled, each one's statement as `decryptVerify` opened it (`cosigned`), which it writes as the exact text its cosignature signed (`cosignedStatementText`), and the keys `keyOf` gives; it refuses one whose key it cannot find (`BTP_ERROR_RESOLVE_PUBKEY`), and a device's cosignature without its delegated artifact (`BTP_ERROR_VALIDATION`). Since 1.2, `timestamps` are the tokens that travelled beside the cosignatures, from every artifact that carried them, exactly as received: the bundle keeps one for each of its cosignatures, by its `cosignatureSha256`, and nothing else. `describeEvidenceFacts` gives the facts as plain text, as the `btps-verify-evidence` command prints them: since 1.2, each signer with its entry's name and email, an email signer with the name it signed with (`NO NAME GIVEN` when it gave none), and each token's authority. A statement with an RFC 3161 token in the bundle's `timestamps` gets a `timestamp` fact (see `timestampFacts`); a bundle's token is base64 of at most 16,384 characters, as on the wire; `trustedTimestampRoots` are the PEM certificates whose timestamps the reader trusts. The deadline fact (`withinDeadline`) is judged by the statement's own `signedAt`, the signer's claim; a trusted timestamp's `time` against `acceptance.by` is independent time, which `describeEvidenceFacts` prints on the line after the statement's, as a fact and which never changes `complete`. See [The evidence bundle](../protocol/specifications/transporter-artifact.md#the-evidence-bundle).
 
 The options, each optional:
 
@@ -2007,7 +2014,33 @@ timestampFacts(
 ```
 
 **Description:**
-Since 1.2. RFC 3161 trusted timestamps on an agreement's statements. `timestampRequest` builds a DER TimeStampReq over a cosignature's `cosignatureSha256`, asking for the authority's certificate; only that hash leaves the provider. `timestampFacts`' second argument, `statementSha256`, is that same `cosignatureSha256`. The platform sends it to the authority of its choice (`Content-Type: application/timestamp-query`) and gives the reply to `timestampTokenOf`, which returns the token, base64, as a bundle holds it, and refuses a reply that grants none (`BTP_ERROR_VALIDATION`). `timestampFacts` reports facts, never refusing: `imprintMatches` (the token is over this statement), `signatureValid` (signed by the certificate it carries, over a TSTInfo, as its signed content type says), `time`, `authority`, `timestampingKeyUsage` (that certificate's one extended key usage is `id-kp-timeStamping`, critical, as RFC 3161 §2.3 requires of an authority), and, with `trustedRoots`, `trusted` (an authority's certificate, with `timestampingKeyUsage`, that is one of them or chains to one). An unreadable token reports both checks false. `pkijs` and `asn1js` read the tokens, loaded only when a timestamp is used.
+Since 1.2. RFC 3161 trusted timestamps on an agreement's statements. The provider that sends a cosignature gets its token with these before it sends, and the token travels beside the cosignature, in the artifact's `timestamps`. `timestampRequest` builds a DER TimeStampReq over a cosignature's `cosignatureSha256`, asking for the authority's certificate; only that hash leaves the provider. `timestampFacts`' second argument, `statementSha256`, is that same `cosignatureSha256`. The platform sends it to the authority of its choice (`Content-Type: application/timestamp-query`) and gives the reply to `timestampTokenOf`, which returns the token, base64, as an artifact's `timestamps` and a bundle hold it, and refuses a reply that grants none (`BTP_ERROR_VALIDATION`). The SDK makes no network call. `timestampFacts` reports facts, never refusing: `imprintMatches` (the token is over this statement), `signatureValid` (signed by the certificate it carries, over a TSTInfo, as its signed content type says), `time`, `authority`, `timestampingKeyUsage` (that certificate's one extended key usage is `id-kp-timeStamping`, critical, as RFC 3161 §2.3 requires of an authority), and, with `trustedRoots`, `trusted` (an authority's certificate, with `timestampingKeyUsage`, that is one of them or chains to one). An unreadable token reports both checks false. `timestampRequest`, `timestampTokenOf`, `timestampFacts` and `cosignatureTimestampsProblem` read the tokens with `pkijs` and `asn1js`, loaded only when one of them is used. The opening check, `statementTimestampProblem`, which `decryptVerify` runs, reads only a token's time, straight from its bytes, without them, so decrypting a document never brings them in.
+
+---
+
+### cosignatureTimestampsProblem, statementTimestampProblem
+
+```ts
+cosignatureTimestampsProblem(
+  artifact: Pick<BTPTransporterArtifact, 'cosignatures' | 'timestamps'>,
+  options?: { now?: number; maxSkewSeconds?: number }
+): Promise<string | undefined>
+statementTimestampProblem(
+  cosignature: BTPCosignature,
+  statement: Pick<BTPAgreementStatement, 'signedAt'>,
+  timestamps: readonly BTPCosignatureTimestamp[] | undefined,
+  options?: { maxSkewSeconds?: number }
+): Promise<string | undefined>
+```
+
+**Description:**
+Since 1.2. The checks of the timestamp tokens beside an artifact's cosignatures, for a platform that runs them itself. Each gives why the tokens do not hold, or `undefined`.
+
+`cosignatureTimestampsProblem` is the receipt check, which every BTPS server runs in its signature step after `cosignaturesProblem`, without decrypting, and refuses with `BTP_ERROR_COSIGNATURE_TIMESTAMP`. Each cosignature has exactly one token, matched by its `cosignatureSha256`, and there is none for anything else (and none without cosignatures). Each token's imprint is that SHA-256, it is signed by the certificate it carries, that certificate is a timestamp authority's (its one extended key usage `id-kp-timeStamping`, critical, RFC 3161 §2.3), and its time is no later than `now` (milliseconds, `Date.now()` when absent) plus `maxSkewSeconds` (`DEFAULT_MAX_ARTIFACT_AGE_SECONDS`, 300, when absent; `BtpsServer` passes its `maxArtifactAgeSeconds`). Which authority signed it is not judged: any authority's token passes, and whether it is trusted stays a fact (`timestampFacts`).
+
+`statementTimestampProblem` is the opening check, which `decryptVerify` runs for each statement it opens, and refuses with `BTP_ERROR_COSIGNATURE_TIMESTAMP`: the cosignature's token is in `timestamps`, and its time is no earlier than the statement's `signedAt` less `maxSkewSeconds` (300 when absent). It reads only the token's time, the same time `timestampFacts` reports, without `pkijs` and `asn1js`. The token's own rules are the receipt check's.
+
+See [Timestamps](../protocol/specifications/transporter-artifact.md#timestamps).
 
 ---
 
@@ -2214,17 +2247,20 @@ What a device's new key signs when the device moves to it on an `auth.refresh`: 
 
 ## BoundView (`@btps/sdk/boundview`)
 
-The schema, bindings and checks of a document's BoundView, without the rest of the SDK, for a browser or app. `checkBoundView` and `writtenValue` are documented with [the BoundView pages](../protocol/specifications/boundview/overview.md); they also come from `@btps/sdk/server` and `@btps/sdk/client`.
+The schema, bindings, checks and limits of a document's BoundView, without the rest of the SDK, for a browser or app. `checkBoundView` and `writtenValue` are documented with [the BoundView pages](../protocol/specifications/boundview/overview.md); they also come from `@btps/sdk/server` and `@btps/sdk/client`.
 
-| Export                | Signature or value                                       | What it does                                                                                                                                                                               |
-| --------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `BtpBoundViewSchema`  | zod schema                                               | A well-formed BoundView: its page, fonts as glyph outlines, images as pixels, and what is drawn, in order, within the BoundView limits                                                     |
-| `boundViewResultOf`   | `(document: unknown) => BTPBoundViewResult \| undefined` | Whether an opened document's BoundView may be shown, or `undefined` when it carries none. A BoundView that is not well formed is never shown. A server hands this to transporter handlers  |
-| `boundValue`          | `(document, field: string) => BoundValue \| undefined`   | What a binding's `field` names in the document, or `undefined` when a BoundView may not bind it or the document lacks it                                                                   |
-| `bindingProblem`      | `(document, bind) => string \| undefined`                | Why a binding cannot be drawn from the document (its format or range), or `undefined`                                                                                                      |
-| `markdownHidden`      | `(text: string) => (0 \| 1 \| 2)[]`                      | For each character of markdown text: `0` drawn, `1` a mark that may not be drawn as formatting, `2` never drawn (an escaping backslash, a link's brackets and destination, a list number)  |
-| `isPathData`          | `(d: string) => boolean`                                 | Whether an outline is BoundView path data: absolute `M L H V Q C Z` commands with their numbers, starting with `M`                                                                         |
-| `CONTRAST_WORK_LIMIT` | `20_000_000`                                             | The most edge and point tests the contrast check makes on one BoundView; one that needs more fails, so a crafted one cannot make a receiver work without end. Also from `@btps/sdk/server` |
+| Export                 | Signature or value                                                                                                    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BtpBoundViewSchema`   | zod schema                                                                                                            | A well-formed BoundView: its page, fonts as glyph outlines, images as pixels, and what is drawn, in order, within the BoundView limits                                                                                                                                                                                                                                                                                                                                |
+| `boundViewResultOf`    | `(document: unknown) => BTPBoundViewResult \| undefined`                                                              | Whether an opened document's BoundView may be shown, or `undefined` when it carries none. A BoundView that is not well formed is never shown. A server hands this to transporter handlers                                                                                                                                                                                                                                                                             |
+| `boundValue`           | `(document, field: string) => BoundValue \| undefined`                                                                | What a binding's `field` names in the document, or `undefined` when a BoundView may not bind it or the document lacks it                                                                                                                                                                                                                                                                                                                                              |
+| `bindingProblem`       | `(document, bind) => string \| undefined`                                                                             | Why a binding cannot be drawn from the document (its format or range), or `undefined`                                                                                                                                                                                                                                                                                                                                                                                 |
+| `markdownHidden`       | `(text: string) => (0 \| 1 \| 2)[]`                                                                                   | For each character of markdown text: `0` drawn, `1` a mark that may not be drawn as formatting, `2` never drawn (an escaping backslash, a link's brackets and destination, a list number)                                                                                                                                                                                                                                                                             |
+| `keyFacts`             | `(document) => string[]`                                                                                              | The key facts the document carries, by field path: what the key facts check looks for on its BoundView ([Key facts](../protocol/specifications/boundview/checks.md#key-facts))                                                                                                                                                                                                                                                                                        |
+| `isPathData`           | `(d: string) => boolean`                                                                                              | Whether an outline is BoundView path data: absolute `M L H V Q C Z` commands with their numbers, starting with `M`                                                                                                                                                                                                                                                                                                                                                    |
+| `CONTRAST_WORK_LIMIT`  | `20_000_000`                                                                                                          | The most edge and point tests the contrast check makes on one BoundView; one that needs more fails, so a crafted one cannot make a receiver work without end. Also from `@btps/sdk/server`                                                                                                                                                                                                                                                                            |
+| `KEY_FACTS_WORK_LIMIT` | `500_000`                                                                                                             | Since 1.2. The most work the key facts check does on one BoundView: each key fact in each format its kind is drawn in, and, for each text that writes it, one plus each character it shows. One that needs more fails with `it is too complex to check its key facts`, so a crafted one cannot make a receiver work without end ([The key facts work budget](../protocol/specifications/boundview/checks.md#the-key-facts-work-budget)). Also from `@btps/sdk/server` |
+| `BTPS_FIELD_LIMITS`    | `{ ..., boundView: { json: 1572864, pageHeight: 40000, elements: 10000, textElements: 5000, position: 40000, ... } }` | Since 1.2. The protocol's field limits, a BoundView's among them, the same object as from `@btps/sdk` and `@btps/sdk/server` ([Other protocol constants](#other-protocol-constants)). Plain numbers: no server code comes with them                                                                                                                                                                                                                                   |
 
 The types `BoundValue` and `BTPBoundViewCheck` are in [Types & Interfaces](./typesAndInterfaces.md#boundvalue).
 
@@ -2378,7 +2414,7 @@ const BTP_ERROR_TRUST_REVOKED: BTPError;
 ```
 
 **Description:**
-Server-side-only error constant for a trust record with `status: 'revoked'`. This code never reaches the wire — a receiver reports `BTP_ERROR_TRUST_NOT_ALLOWED` to the sender instead, so revocation cannot be distinguished from a sender who was never trusted.
+Server-side-only error constant for a trust record with `status: 'revoked'`. This code never reaches the wire — a receiver reports `BTP_ERROR_TRUST_NOT_ALLOWED` to the sender instead, so revocation cannot be distinguished from a sender who was never trusted. Since 1.2, a device's own provider refuses with it too, server-side, a device's send on a trust its user revoked (`artifact.send`, or `event.send` when no trust is active either way); the device reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 
@@ -2394,7 +2430,7 @@ const BTP_ERROR_EVENT_UNRELATED: BTPError;
 ```
 
 **Description:**
-Server-side-only error constant for a `BTPS_EVENT` whose `relatesTo` the trust store does not know as an artifact between the event's two parties (see `isKnownArtifact` on [AbstractTrustStore](./classApiReference.md#isknownartifact)). Like a revoked trust, it never reaches the wire: the sender receives `BTP_ERROR_TRUST_NOT_ALLOWED`.
+Server-side-only error constant for a `BTPS_EVENT` whose `relatesTo` the trust store does not know as an artifact between the event's two parties. A `DETAILS_RES` whose request the store does not know is refused with `BTP_ERROR_PERMISSION` instead, since 1.2 (see `isKnownArtifact` on [AbstractTrustStore](./classApiReference.md#isknownartifact); `JsonTrustStore` answers it with the callback in its [options](./typesAndInterfaces.md#jsontruststoreoptions), since 1.2, and without one refuses every event this way). Like a revoked trust, it never reaches the wire: the sender receives `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 
@@ -2437,6 +2473,23 @@ Since 1.2. Error constant for an agreement's answer that is not its sender's tur
 
 ---
 
+### BTP_ERROR_COSIGNATURE_TIMESTAMP
+
+```ts
+const BTP_ERROR_COSIGNATURE_TIMESTAMP: BTPError;
+```
+
+**Description:**
+Since 1.2. Error constant for a cosignature whose RFC 3161 timestamp token is missing or does not hold. Every BTPS server raises it on receipt (`cosignatureTimestampsProblem`): a cosignature with no token beside it or with more than one, a token beside no cosignature, a token not over its cosignature's SHA-256, not signed by the certificate it carries, whose certificate is not a timestamp authority's, or dated after the server's clock plus its time window. `decryptVerify` raises it for a statement it opens whose token is missing or dated earlier than its `signedAt` less 300 seconds (`statementTimestampProblem`). The broken rule follows the message after a colon, and is in `meta.reason`. A token that is not base64, or is too long, is a `BTP_ERROR_VALIDATION` instead.
+
+**Properties:**
+
+- `code`: `'BTP_ERROR_COSIGNATURE_TIMESTAMP'`
+- `message`: `"A cosignature's timestamp is missing or invalid"`
+- `status`: `400`
+
+---
+
 ### BTP_ERROR_TRUST_ALREADY_ACTIVE
 
 ```ts
@@ -2444,7 +2497,7 @@ const BTP_ERROR_TRUST_ALREADY_ACTIVE: BTPError;
 ```
 
 **Description:**
-Error constant for already active trust records. Since 1.2, an active trust still takes a change (`change: true`) while none is pending; on the wire, every trust request refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
+Error constant for already active trust records: a trust request on a trust its receiver holds as active. Since 1.2, an active trust still takes a change (`change: true`) while none is pending, and a renewal naming its `requestId` once (`renews`); on the wire, every trust request refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 

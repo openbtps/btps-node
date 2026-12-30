@@ -161,6 +161,32 @@ describe('agreementStatementProblem', () => {
     expect(agreementStatementProblem(open.envelope, open.event, noDeadline, [])).toBeUndefined();
   });
 
+  it("refuses an email signer's answer, accepted or declined, that does not carry its own name", async () => {
+    const agreement = await agreementFor({
+      signers: [
+        { address: ALICE, name: 'Alice Ng', email: 'alice@client.example' },
+        { address: SAM },
+      ],
+    });
+    const why = "an email signer's statement carries its name";
+    for (const decision of ['accepted', 'declined'] as const) {
+      const unnamed = await answer(agreement, ALICE, { decision });
+      expect(agreementStatementProblem(unnamed.envelope, unnamed.event, agreement, [])).toBe(why);
+      const named = await answer(agreement, ALICE, { decision, name: 'Alice Ng' });
+      expect(agreementStatementProblem(named.envelope, named.event, agreement, [])).toBeUndefined();
+    }
+  });
+
+  it('takes an account signer’s answer with or without a name, whether or not its entry names it', async () => {
+    const agreement = await agreementFor({
+      signers: [{ address: ALICE, name: 'Alice Ng' }, { address: SAM }],
+    });
+    for (const more of [{}, { name: 'Alice Ng' }]) {
+      const { envelope, event } = await answer(agreement, ALICE, more);
+      expect(agreementStatementProblem(envelope, event, agreement, [])).toBeUndefined();
+    }
+  });
+
   it('refuses an answer out of turn, by the order of the answers taken', async () => {
     const agreement = await agreementFor();
     const { envelope, event } = await answer(agreement, SAM);

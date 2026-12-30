@@ -399,7 +399,7 @@ if (validation.isValid) {
 
 ### **createAgent**
 
-Creates a new agent and trust record after successful authentication.
+Creates a new agent and trust record after successful authentication. The device's record comes from no trust request, so it has no `requestId`.
 
 ```typescript
 async createAgent(options: CreateAgentOptions, decryptBy: string): Promise<BTPAuthResDoc>

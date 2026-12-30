@@ -13,7 +13,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { zlibSync } from 'fflate';
-import { boundViewResultOf, checkBoundView, writtenValue } from './boundViewChecks.js';
+import {
+  boundViewResultOf,
+  checkBoundView,
+  KEY_FACTS_WORK_LIMIT,
+  writtenValue,
+} from './boundViewChecks.js';
 import { BtpBoundViewSchema, type BTPBoundView } from './boundViewSchema.js';
 
 const issuedAt = '2026-11-25T03:00:00.000Z';
@@ -91,6 +96,82 @@ describe('a BoundView that shows every key fact, in full, unhidden', () => {
 });
 
 describe('key facts', () => {
+  /** An invoice of `count` lines, each an amount of its own: two key facts a line. */
+  const lines = (count: number) => ({
+    ...invoice,
+    lineItems: {
+      ...invoice.lineItems,
+      rows: Array.from({ length: count }, (_, at) => ({ Item: `Line ${at}`, Amount: 100 + at })),
+    },
+  });
+  const tall = { page: { width: 600, height: 40000 } };
+
+  it('checks a long invoice whose every line is shown, well within its work budget', () => {
+    expect(KEY_FACTS_WORK_LIMIT).toBe(500_000);
+    const rows = Array.from({ length: 1000 }, (_, at) => [
+      { ...text(`lineItems.rows.${at}.Item`), y: 30 + 20 * at },
+      {
+        ...text(`lineItems.rows.${at}.Amount`),
+        x: 300,
+        y: 30 + 20 * at,
+        bind: { field: `lineItems.rows.${at}.Amount`, format: money },
+      },
+    ]);
+    const document = { ...lines(1000), totalAmount: { amount: 100, currency: 'AUD' } };
+    const [id, issued] = facts();
+    expect(
+      check([{ ...id, x: 10, y: 20030 }, { ...issued, y: 20050 }, ...rows.flat()], document, tall),
+    ).toEqual({
+      show: true,
+    });
+  });
+
+  it('counts every character a text shows against the budget, to the last: one over it fails', () => {
+    // Three key facts, the last a 200-character description in one format. The id costs 7 (its format, its text and
+    // its 5 characters), the total 12, the description's format 1: 20. Then each text that writes the description
+    // costs 201, so 2,487 of them stay within the budget (499,907) and 2,488 pass it (500,108), inside the last format.
+    const document = {
+      ...invoice,
+      lineItems: {
+        columns: ['Item', 'Amount'],
+        roles: { Item: 'description' },
+        rows: [{ Item: 'A'.repeat(200), Amount: 145200 }],
+      },
+    };
+    const [id, , total] = facts();
+    const tooComplex = { check: 'keyFacts', message: 'it is too complex to check its key facts' };
+    const drawn = (count: number) => [
+      id,
+      total,
+      ...Array.from({ length: count }, () => ({ ...text('lineItems.rows.0.Item'), y: 100 })),
+    ];
+    const problems = (count: number) => {
+      const result = check(drawn(count), document);
+      return result.show ? [] : result.problems;
+    };
+    expect(problems(2487)).not.toContainEqual(tooComplex);
+    expect(problems(2488)).toContainEqual(tooComplex);
+  });
+
+  it('fails a BoundView too costly to match to its key facts, quickly: a format of its own for every text', () => {
+    // 20,000 key facts, each tried in 5,000 formats: 100,000,000 steps without the budget.
+    const texts = Array.from({ length: 5000 }, (_, at) => ({
+      ...text(`lineItems.rows.${at}.Amount`),
+      y: 30 + 7 * at,
+      bind: {
+        field: `lineItems.rows.${at}.Amount`,
+        format: { money: { group: ',', decimal: '.', prefix: `P${at}` } },
+      },
+    }));
+    const started = performance.now();
+    const result = check(texts, lines(10000), tall);
+    expect(result.show ? [] : result.problems).toContainEqual({
+      check: 'keyFacts',
+      message: 'it is too complex to check its key facts',
+    });
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it('fails when one the document carries is not bound', () => {
     expect(failed(check(facts().slice(1)))).toEqual([
       { check: 'keyFacts', field: 'id', element: undefined },
@@ -343,6 +424,47 @@ describe('not hidden', () => {
     expect(failed(check([ring, first, second, ...rest])).map(({ element }) => element)).toEqual([
       3, 4, 5,
     ]);
+  });
+
+  it('finds what lies over and under a fact anywhere on a long canvas, and nothing that lies elsewhere', () => {
+    // Thirty A4 pages; the facts on the twentieth. A dark band under one fact and a cover over another, both on that
+    // page; the same band and cover on other pages; a page-high sheet under everything; and a fact beyond the canvas.
+    const top = 19 * 1123;
+    const onPage = facts().map((element) => ({ ...element, y: element.y + top }));
+    const sheet = { type: 'rect', x: 0, y: 0, width: 600, height: 30 * 1123, fill: '#ffffff' };
+    const band = (y: number) => ({
+      type: 'rect',
+      x: 0,
+      y,
+      width: 600,
+      height: 14,
+      fill: '#0f1b2d',
+    });
+    const cover = (y: number) => ({
+      type: 'rect',
+      x: 0,
+      y,
+      width: 50,
+      height: 10,
+      fill: '#ffffff',
+    });
+    const beyond = { ...text('title'), y: 30 * 1123 + 500 };
+    const result = check(
+      [
+        sheet,
+        band(500),
+        band(top + 39),
+        ...onPage,
+        cover(top + 70),
+        cover(40),
+        cover(29 * 1123),
+        beyond,
+      ],
+      invoice,
+      { page: { width: 600, height: 30 * 1123 } },
+    );
+    // The second fact (on the band) is unreadable, the third covered, the last outside the canvas.
+    expect(failed(result).map(({ element }) => element)).toEqual([4, 5, 11]);
   });
 
   it('fails a BoundView too complex to check, rather than working without end', () => {

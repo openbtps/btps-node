@@ -52,6 +52,7 @@ export type BTPTrustRecord = Omit<BTPStorageRecord, 'updatedAt'> & {
   retryAfterDate?: string; // @optional Retry date of the future in ISO Format. Useful to block revoked and rejected trust sending new trust request
   metadata?: Record<string, unknown>; // @optional Metadata of the trust record
   permissions?: BTPTrustRecordPermissions; // since 1.2: written by the platform; without it, a 1.1 trust
+  requestId?: string; // since 1.2: the `id` of the TRUST_REQ document this trust came from; a provider MUST write it on every trust between two identities it records (a device's record has none); a request that renews the trust names it
 };
 
 export interface BTPTrustReqDoc {
@@ -270,6 +271,11 @@ export type BTPAgreementStatement = {
   viewedAt?: string;
   viewedFrom?: BTPSigningContext;
   signedFrom?: BTPSigningContext;
+  /**
+   * Since 1.2: the signer's own legal name, plain text of 1 to 200 characters. Required in an answer, accepted or
+   * declined, by an email signer (one whose agreement entry has an `email`); optional for any other.
+   */
+  name?: string;
 };
 
 /**
@@ -348,6 +354,12 @@ export type BTPCosignature = {
   // A device's, inside the delegated artifact that first delivers it: that artifact's delegation stands for it.
   | { selector?: never; delegatedArtifact?: never }
 );
+
+/**
+ * Since 1.2: an RFC 3161 TimeStampToken (base64) over the SHA-256 of a cosignature (cosignatureSha256), which travels
+ * beside it on the artifact's `timestamps`, and is kept beside it in an evidence bundle.
+ */
+export type BTPCosignatureTimestamp = { cosignatureSha256: string; token: string };
 
 /** Since 1.2: one party a cosignature's statement is encrypted to: its content key, wrapped to that party's key. */
 export type BTPCosignatureRecipient = {

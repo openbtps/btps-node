@@ -65,6 +65,12 @@ has a limit.
 | `logoUrl`     | 2,048 |
 | `websiteUrl`  | 2,048 |
 
+Since 1.2, the request's envelope field `renews`, the request id of
+the trust it renews ([Renewing a trust](./transporter-artifact.md#renewing-a-trust)),
+is at most 100 characters, `BTPS_FIELD_LIMITS.trustRequest.renews`.
+A trust record's `requestId`, also since 1.2, is the request's `id`, so it
+is at most 100 characters too (`BTPS_FIELD_LIMITS.trustRequest.id`).
+
 ### Trust response (`TRUST_RES`)
 
 | Field       | Limit |
@@ -148,8 +154,8 @@ Since 1.2, in a `1.2.0` artifact, a letter may carry its sender's `signatory`:
 
 | Field                                                       |                Limit |
 | ----------------------------------------------------------- | -------------------: |
-| `signatory.name`, `signatory.title`                         |                  100 |
-| `signatory.visualSignature.text` (typed)                    |                  100 |
+| `signatory.name`, `signatory.title`                         |                  200 |
+| `signatory.visualSignature.text` (typed)                    |                  200 |
 | `signatory.visualSignature.strokes` (drawn): strokes        |                   32 |
 | `signatory.visualSignature.strokes`: points a stroke        |                  512 |
 | `signatory.visualSignature.strokes`: points in all          |                2,048 |
@@ -161,31 +167,41 @@ Since 1.2, in a `1.2.0` artifact: a document's BoundView, `boundView`, on any
 document type. Each limit is described on its
 [BoundView](./boundview/overview.md) page.
 
-| What                                                   |              Limit |
-| ------------------------------------------------------ | -----------------: |
-| a BoundView, as JSON                                   |            384 KiB |
-| `page.width`                                           |           1 to 2,000 |
-| `page.height`                                          |          1 to 20,000 |
-| `page.breaks`                                          |                100 |
-| elements                                               |              2,000 |
-| text, label and signature elements together            |              1,000 |
-| a position or size                                     | -20,000 to 20,000 |
-| a label's `text`                                       |                500 |
-| a path's `d`                                           |             20,000 |
-| all paths' `d` together                                |            100,000 |
-| a gradient's stops                                     |                  8 |
-| fonts                                                  |                  8 |
-| glyphs a font                                          |                256 |
-| a glyph's `path`                                       |              4,000 |
-| kerning pairs a font                                   |              4,096 |
-| a font's `fallback`                                    |            4 names |
-| images                                                 |                  8 |
-| an image's `width`, `height`                           |           1 to 1,024 |
-| pixels an image                                        |            262,144 |
-| an image's `data` (base64)                             |            256 KiB |
-| a money format's `prefix`, `suffix`                    |                  8 |
-| a groups format's `sizes`                              |            1 to 32 |
-| contrast tests on one BoundView                        |         20,000,000 |
+The limits leave room for a long document: 5,000 text elements are several
+hundred invoice lines, over about 25 to 30 A4 pages, and 40,000 px is about
+35 A4 pages. A BoundView at these limits is about 1.2 MB of JSON, a small part
+of the [64 MB](#artifact-size) every 1.2 server takes. The last two rows are
+work budgets, for the [contrast](./boundview/checks.md#contrast) and
+[key facts](./boundview/checks.md#the-key-facts-work-budget) checks: a BoundView that needs
+more work fails the check, so it is not shown, and its document is accepted.
+
+| What                                        |                     Limit |
+| ------------------------------------------- | ------------------------: |
+| a BoundView, as JSON                        | 1.5 MiB (1,572,864 bytes) |
+| `page.width`                                |                1 to 2,000 |
+| `page.height`, the whole canvas, every page |               1 to 40,000 |
+| `page.breaks`                               |                       100 |
+| elements                                    |                    10,000 |
+| text, label and signature elements together |                     5,000 |
+| a position                                  |         -40,000 to 40,000 |
+| a size                                      |               0 to 40,000 |
+| a label's `text`                            |                       500 |
+| a path's `d`                                |                    20,000 |
+| all paths' `d` together                     |                   100,000 |
+| a gradient's stops                          |                         8 |
+| fonts                                       |                         8 |
+| glyphs a font                               |                       256 |
+| a glyph's `path`                            |                     4,000 |
+| kerning pairs a font                        |                     4,096 |
+| a font's `fallback`                         |                   4 names |
+| images                                      |                         8 |
+| an image's `width`, `height`                |                1 to 1,024 |
+| pixels an image                             |                   262,144 |
+| an image's `data` (base64)                  |                   256 KiB |
+| a money format's `prefix`, `suffix`         |                         8 |
+| a groups format's `sizes`                   |                   1 to 32 |
+| contrast tests on one BoundView             |                20,000,000 |
+| key-facts work on one BoundView             |                   500,000 |
 
 ### Agreement
 
@@ -195,6 +211,8 @@ its signatory's and its BoundView's included, and these:
 | Field                                                        |                           Limit |
 | ------------------------------------------------------------ | ------------------------------: |
 | `acceptance.signers`                                         |                         1 to 20 |
+| a signer entry's `name`, and a statement's `name`            |               1 to 200 characters |
+| a signer entry's `email`                                     |                  254 characters |
 | `acceptance.terms`                                           | one for each attachment at most |
 | a statement's `viewedFrom.userAgent`, `signedFrom.userAgent` |                             256 |
 | a statement's `viewedFrom.device.id`, `signedFrom.device.id` |                             128 |
@@ -203,11 +221,15 @@ its signatory's and its BoundView's included, and these:
 | a cosignature's encrypted statement, padded to a multiple of |                4,096 characters |
 | a cosignature's `ciphertext` (base64)                        |              262,144 characters |
 | a cosignature's `recipients`                                 |                         1 to 21 |
+| a timestamp's `token` (base64)                               |               16,384 characters |
+| an artifact's `timestamps`                                   |       exactly one per cosignature |
 
 An agreement's terms are its attachments, so they are held to the same number:
 20, or more where its receiver takes more ([Attachments](#attachments)).
 
 Since 1.2, a cosignature's statement is padded with `0`s to a multiple of 4,096 characters before it is encrypted, so its length does not tell an acceptance from a decline. A receiver refuses a statement whose padding is not exactly that. The ciphertext limit leaves room for a statement with a drawn signature, padded: a cosignature carries a statement, never a document. A cosignature's `recipients` include its signer and the agreement's originator, each identity once (compared without case), so there are at most 21 (the 20 signers and an originator that does not sign). See [Cosignatures](./transporter-artifact.md#cosignatures).
+
+Since 1.2, a signer entry's `name` and a statement's `name` are plain text, and an entry's `email` is an RFC 5321 address in lower case. Every cosignature has one timestamp token beside it, and there is none for anything else. See [Timestamps](./transporter-artifact.md#timestamps).
 
 ## Lists and records
 
@@ -248,6 +270,7 @@ Since 1.2, the lists that trust permissions, details refresh and agreements add.
 | a details artifact's `details` (at least one)                           |       8 |
 | an agreement's `acceptance.signers`                                     |      20 |
 | a `BTPS_EVENT`'s `cosignatures`                                         | 1 to 20 |
+| a `BTPS_EVENT`'s `timestamps` (one for each cosignature)                | 1 to 20 |
 | an evidence bundle's `cosignatures`                                     |      20 |
 | an evidence bundle's `statements`                                       |      20 |
 | an evidence bundle's `keys` (up to four for each signer, plus two more) |      82 |
@@ -365,19 +388,42 @@ after decrypting, the checks `signEncrypt` and `decryptVerify` run
 ### In code
 
 The same numbers are exported, so a platform can set its form fields from
-them instead of copying them:
+them, and check a document or a BoundView against the numbers a receiver
+uses, instead of copying them. `BTPS_FIELD_LIMITS` comes from `@btps/sdk`,
+from `@btps/sdk/server`, and from `@btps/sdk/boundview`, which is safe in a
+browser or a web worker. It is the same read-only object from each:
 
-```ts
-import { BTPS_FIELD_LIMITS } from '@btps/sdk/server';
+```ts check
+import { BTPS_FIELD_LIMITS } from '@btps/sdk';
 
 BTPS_FIELD_LIMITS.trustRequest.reason; // 2000
+BTPS_FIELD_LIMITS.trustRequest.renews; // 100, since 1.2
 BTPS_FIELD_LIMITS.documentId; // 100
 BTPS_FIELD_LIMITS.letter.content; // 100000
 BTPS_FIELD_LIMITS.lineItems.rows; // 10000
 BTPS_FIELD_LIMITS.lineItems.cell; // 1000, since 1.2
 BTPS_FIELD_LIMITS.agreement.statementPaddingBucket; // 4096, since 1.2
 BTPS_FIELD_LIMITS.agreement.cosignatureCiphertextChars; // 262144, since 1.2
+BTPS_FIELD_LIMITS.signature.text; // 200, since 1.2: every name a person signs with
+BTPS_FIELD_LIMITS.agreement.signerEmail; // 254, since 1.2
+BTPS_FIELD_LIMITS.agreement.timestampTokenChars; // 16384, since 1.2
 BTPS_FIELD_LIMITS.documentAttachments; // { standard: 20, ceiling: 1000 }, since 1.2
+BTPS_FIELD_LIMITS.boundView.json; // 1572864 bytes (1.5 MiB), since 1.2
+BTPS_FIELD_LIMITS.boundView.pageHeight; // 40000, since 1.2
+BTPS_FIELD_LIMITS.boundView.position; // 40000, since 1.2
+BTPS_FIELD_LIMITS.boundView.elements; // 10000, since 1.2
+BTPS_FIELD_LIMITS.boundView.textElements; // 5000, since 1.2
+```
+
+In a browser or a web worker, import from `@btps/sdk/boundview`. It also
+gives the two checks' work budgets, which are not in `BTPS_FIELD_LIMITS`:
+
+```ts check
+import { BTPS_FIELD_LIMITS, CONTRAST_WORK_LIMIT, KEY_FACTS_WORK_LIMIT } from '@btps/sdk/boundview';
+
+BTPS_FIELD_LIMITS.boundView.textElements; // 5000, the same object as from '@btps/sdk'
+CONTRAST_WORK_LIMIT; // 20000000
+KEY_FACTS_WORK_LIMIT; // 500000, since 1.2
 ```
 
 ## Receiver settings

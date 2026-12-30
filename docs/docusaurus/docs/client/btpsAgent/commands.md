@@ -75,8 +75,10 @@ if (result.error) {
 | `permissions`     | `BTPTrustPermissions`                | `trust.request`                                    | Since 1.2: the permissions asked for. Comes with `entityType`                                                                                                     |
 | `given`           | `BTPDetailPermission[]`              | `trust.request`                                    | Since 1.2: the `detail:` names of the details the user gives; their values go in the document                                                                     |
 | `change`          | `true`                               | `trust.request`                                    | Since 1.2: a change to an active trust, asking for the whole set now wanted                                                                                       |
+| `renews`          | `string`                             | `trust.request`                                    | Since 1.2: the `requestId` of the trust the user ended, asked for again (see [Renewing a trust](#renewing-a-trust-you-ended)). Never with `change`                |
 | `granted`         | `BTPPermissionName[]`                | `trust.respond`                                    | Since 1.2, only when accepting: the permission names granted. Comes with `entityType`                                                                             |
 | `cosignatures`    | `BTPCosignature[]`                   | `event.send`                                       | Since 1.2: the cosignatures the event carries on its envelope, 1 to 20 (see [Agreements](../../features/agreements.md#a-signer-answers))                          |
+| `timestamps`      | `BTPCosignatureTimestamp[]`          | `event.send`, beside `cosignatures`                | Since 1.2: one RFC 3161 timestamp token for each cosignature, by its `cosignatureSha256`. Required with `cosignatures`: the agent refuses `cosignatures` without one token for each, and `timestamps` without `cosignatures` |
 | `entityType`      | `'person'` or `'organisation'`       | `trust.request`, `trust.respond`                   | Since 1.2: what owns the user's address                                                                                                                           |
 | `versionFallback` | `boolean`                            | `trust.request` with `permissions`                 | Since 1.2: to a receiver whose server speaks 1.1, send as 1.1 allows (the default), or refuse with its version (`false`)                                          |
 
@@ -203,7 +205,36 @@ Sends a trust request to establish a trust relationship with another organizatio
 
 - `to` (`string`, required): Recipient identity (e.g., `client$company.com`).
 - `document` (`BTPTrustReqDoc`, required): Trust request document.
-- `options` (`BtpsAgentCommandOptions`, optional): Since 1.2, `permissions`, `entityType`, `given` and `change` ask for [trust permissions](../../features/trustPermissions.md).
+- `options` (`BtpsAgentCommandOptions`, optional): Since 1.2, `permissions`, `entityType`, `given` and `change` ask for [trust permissions](../../features/trustPermissions.md). `renews` renews a trust the user ended (below).
+
+#### Renewing a trust you ended
+
+Since 1.2. When the user ended a trust with `trust.update` (revoked), the other side was not told and still holds it as active, so a plain `trust.request` is refused as already active. Name the trust in `options.renews`, by its `requestId`: the receiver takes the request once, as a new pending request, and answers it afresh. It is a 1.2.0 request, so it carries `permissions` and `entityType`; nothing carries over from the ended trust. See [Renewing a trust](../../protocol/specifications/transporter-artifact.md#renewing-a-trust).
+
+```ts
+// endedTrust: your own record of the trust you revoked, from trust.fetch.
+const result = await agent.command(
+  'trust.request',
+  'pay$client.example',
+  {
+    id: crypto.randomUUID(), // a new request, with an id of its own
+    name: 'Acme Corporation',
+    email: 'billing@acme.com',
+    reason: 'To send monthly service invoices again',
+    phone: '+1-555-0123',
+  },
+  {
+    permissions: [{ name: 'send:invoice', required: true }],
+    entityType: 'organisation',
+    renews: endedTrust.requestId,
+  },
+);
+if (result.shaped?.leftOut.includes('renews')) {
+  // The receiver's server speaks 1.1: renews was left out, and it refuses the request as already active.
+}
+```
+
+A renewal that names no active trust's `requestId`, or is refused by a block or a `retryAfterDate`, reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Document Structure** (`BTPTrustReqDoc`):
 
@@ -369,7 +400,7 @@ command('trust.update', to: string, document: BTPAgentMutation): Promise<BTPClie
 ```
 
 **Description:**
-Changes one of your trust records at your provider: revoke or block it, extend its expiry, or change its privacy type. Nothing is sent to the other side: the change takes effect on their next artifact, which is refused if the trust is no longer active.
+Changes one of your trust records at your provider: revoke or block it, extend its expiry, or change its privacy type. Nothing is sent to the other side: the change takes effect on their next artifact, which is refused if the trust is no longer active. Since 1.2, your own provider also refuses your own sends on a trust you revoked; to ask for it again, renew it ([Renewing a trust you ended](#renewing-a-trust-you-ended)).
 
 **Arguments:**
 
@@ -588,10 +619,10 @@ const result = await agent.command('event.send', 'billing$acme.com', event, {
 });
 ```
 
-Since 1.2, a signer's answer to an agreement is an `agreement_event`, with `relatesTo` the id of the artifact that delivered the signer's copy. Since 1.2, its signed statement is not in the event: it travels on the artifact's envelope, as its `cosignatures`, which `event.send` takes as `options.cosignatures`. A device answers with its own cosignature, made with `cosign` and its device key (no `selector`), whose statement's `artifactId` is the event's `id`. When the device's user is an agreement's originator, `options.cosignatures` carries those it forwards (a device's with its `delegatedArtifact`). The receiving server checks them as it checks any sender's. See [Agreements](../../features/agreements.md#an-answer).
+Since 1.2, a signer's answer to an agreement is an `agreement_event`, with `relatesTo` the id of the artifact that delivered the signer's copy. Since 1.2, its signed statement is not in the event: it travels on the artifact's envelope, as its `cosignatures`, which `event.send` takes as `options.cosignatures`, with each cosignature's RFC 3161 timestamp token beside it, as `options.timestamps`. A device answers with its own cosignature, made with `cosign` and its device key (no `selector`), whose statement's `artifactId` is the event's `id`, and the token for it. When the device's user is an agreement's originator, `options.cosignatures` carries those it forwards (a device's with its `delegatedArtifact`), and `options.timestamps` each one's token exactly as received. The agent signs the artifact, tokens included, so the device holds every token before it sends. The agent refuses `options.cosignatures` without one token for each in `options.timestamps` before it sends. The receiving server checks the cosignatures and their tokens as it checks any sender's, and refuses a missing or invalid token (`BTP_ERROR_COSIGNATURE_TIMESTAMP`). See [Agreements](../../features/agreements.md#an-answer).
 
 ```js
-import { cosign } from '@btps/sdk/trust';
+import { cosign, cosignatureSha256, timestampRequest, timestampTokenOf } from '@btps/sdk/trust';
 
 const id = crypto.randomUUID(); // the event's id, and the statement's artifactId
 const cosignature = await cosign({
@@ -599,6 +630,17 @@ const cosignature = await cosign({
   recipients, // the originator and every signer: { identity, publicKey }
   by: { signer: deviceKeystoreSigner }, // the device's key, no selector
 });
+
+// Its token, before sending: only the cosignature's SHA-256 goes to the timestamp authority.
+const reply = await fetch(timestampAuthorityUrl, {
+  method: 'POST',
+  headers: { 'content-type': 'application/timestamp-query' },
+  body: await timestampRequest(cosignature),
+});
+const timestamp = {
+  cosignatureSha256: cosignatureSha256(cosignature),
+  token: await timestampTokenOf(new Uint8Array(await reply.arrayBuffer())),
+};
 
 await agent.command(
   'event.send',
@@ -616,6 +658,7 @@ await agent.command(
     relatesTo: agreementCopyId,
     id,
     cosignatures: [cosignature],
+    timestamps: [timestamp],
   },
 );
 ```
@@ -1352,7 +1395,7 @@ Lists your trust requests, received and sent, with optional filtering and pagina
 
 A pending request is answered with `trust.respond`; an accepted one is revoked or blocked with `trust.update`, using `meta.trustId`.
 
-Since 1.1.3, a provider may instead answer with the trust records themselves (`BTPTrustRecord`): each entry's `artifact` is then the record, with its `senderId`, `receiverId`, `status`, `decidedAt` and `privacyType`, and its `id` is what `trust.update` takes. Read such an answer as `BTPQueryResult<BTPTrustRecord>`. One answer may mix both kinds: a request's artifact has `type: 'TRUST_REQ'`, and a trust record has no `type`.
+Since 1.1.3, a provider may instead answer with the trust records themselves (`BTPTrustRecord`): each entry's `artifact` is then the record, with its `senderId`, `receiverId`, `status`, `decidedAt` and `privacyType`, and its `id` is what `trust.update` takes. Since 1.2 a record also keeps `requestId`, which [`options.renews`](#renewing-a-trust-you-ended) takes. Read such an answer as `BTPQueryResult<BTPTrustRecord>`. One answer may mix both kinds: a request's artifact has `type: 'TRUST_REQ'`, and a trust record has no `type`.
 
 **Example:**
 
@@ -1403,7 +1446,7 @@ Since 1.2, opens an encrypted entry of a fetch result with the device's own key,
 
 **Returns:**
 
-- `Promise<BTPCryptoResponse>`: `payload`, the artifact with its document decrypted, or `error`. An entry with no `agentKey`, an agent with no key to decrypt with, an unencrypted artifact without `agentKey.cosignatureKeys`, or a key wrapped to another device key is refused with `BTP_ERROR_UNSUPPORTED_ENCRYPT`. A cosignature addressed to the user that does not open is `BTP_ERROR_SIG_VERIFICATION`. A device that has just rotated its key finishes moving to the new key first.
+- `Promise<BTPCryptoResponse>`: `payload`, the artifact with its document decrypted, or `error`. An entry with no `agentKey`, an agent with no key to decrypt with, an unencrypted artifact without `agentKey.cosignatureKeys`, or a key wrapped to another device key is refused with `BTP_ERROR_UNSUPPORTED_ENCRYPT`. A cosignature addressed to the user that does not open is `BTP_ERROR_SIG_VERIFICATION`, and, since 1.2, one whose statement's token is missing or dated earlier than its `signedAt` less 300 seconds is `BTP_ERROR_COSIGNATURE_TIMESTAMP`. A device that has just rotated its key finishes moving to the new key first.
 
 **Example:**
 
@@ -1447,6 +1490,7 @@ All commands are validated using schemas that check:
 - `BTP_ERROR_AUTHENTICATION_INVALID`, `BTP_ERROR_SIG_VERIFICATION`: The device is not recognised, or its signature does not verify
 - `BTP_ERROR_ARTIFACT_NOT_ACCEPTED`: The server has no handler for agent commands
 - `BTP_ERROR_VERSION_UNSUPPORTED`: The server does not speak the version the command is stamped with
+- `BTP_ERROR_TRUST_NOT_ALLOWED`: No active trust allows it, whatever the reason. Since 1.2 this is also a trust request on an active trust that is neither a change nor a renewal naming its `requestId`, and a send on a trust you ended, which your own provider refuses
 - Since 1.2, for a trust with permissions: `BTP_ERROR_PERMISSION_REQUIRED` (an answer that does not grant every permission the request requires), `BTP_ERROR_PERMISSION` (something the trust does not permit), `BTP_ERROR_DOCUMENT_TYPE_MISMATCH` (a `documentType` that is not the document's type), `BTP_ERROR_DETAILS_NOT_HELD` (a detail the trust does not hold), `BTP_ERROR_DETAILS_RATE_LIMITED` (a details request over the provider's limit)
 
 See [Server Responses](../../protocol/specifications/responses.md) for every code and its status.

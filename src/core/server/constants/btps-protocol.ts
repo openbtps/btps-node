@@ -64,6 +64,8 @@ const USES_1_2: ((artifact: BTPVersionedArtifact) => boolean)[] = [
   (artifact) => artifact.syncOf !== undefined,
   // An agreement's answer, or statements its originator forwards.
   (artifact) => documentOf(artifact)?.type === 'agreement_event',
+  // Cosignatures and the timestamps beside them, read on the envelope whether or not the document is encrypted.
+  (artifact) => artifact.cosignatures !== undefined || artifact.timestamps !== undefined,
   // A note that says how it is written: 1.1 notes are plain strings.
   (artifact) => {
     const document = documentOf(artifact);

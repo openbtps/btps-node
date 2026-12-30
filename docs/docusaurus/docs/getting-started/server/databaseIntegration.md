@@ -11,24 +11,14 @@ Once you've implemented your custom storage backend, you need to integrate it wi
 
 ## Understanding BtpsServer Constructor
 
-The `BtpsServer` constructor accepts a `BtpsServerOptions` object that includes your custom trust store:
+The `BtpsServer` constructor accepts a `BtpsServerOptions` object that includes your custom trust store. Every option is listed in [BtpsServerOptions](../../sdk/typesAndInterfaces.md#btpsserveroptions); the two this guide is about are:
 
 ```typescript
-interface BtpsServerOptions {
-  serverIdentity: {
-    identity: string;
-    publicKey: string;
-    privateKey: string;
-    selector: string; // since 1.2, required
-  };
-  trustStore: AbstractTrustStore<BTPTrustRecord>;
-  identityStore?: AbstractIdentityStore<BTPIdentityRecord>;
-  port?: number;
-  onError?: (err: BTPErrorException) => void;
-  options?: TlsOptions;
-  connectionTimeoutMs?: number;
-  middlewarePath?: string;
-}
+const server = new BtpsServer({
+  // ...serverIdentity, tlsOptions and the rest of BtpsServerOptions
+  trustStore, // AbstractTrustStore<BTPTrustRecord>, required
+  identityStore, // AbstractIdentityStore<BTPIdentityRecord>, optional
+});
 ```
 
 The `trustStore` parameter is **required** and must implement the `AbstractTrustStore` interface. The `identityStore` parameter is **optional** and must implement the `AbstractIdentityStore` interface.
@@ -192,14 +182,18 @@ For development or simple deployments, you can use the built-in storage classes:
 
 #### JsonTrustStore
 
+`JsonTrustStore` keeps trust records, not artifacts. It answers `isKnownArtifact` with the callback you give it (see [Which artifacts your platform knows](./dataStorageSupport.md#which-artifacts-your-platform-knows)).
+
 ```typescript
 import { BtpsServer } from '@btps/sdk/server';
 import { JsonTrustStore } from '@btps/sdk/trust';
 import { readFileSync } from 'fs';
+import { isKnownArtifact } from './artifacts'; // your lookup of the artifacts you sent and received
 
 const trustStore = new JsonTrustStore({
   connection: './trust.json',
   entityName: 'trusted_senders',
+  isKnownArtifact, // since 1.2: without it, the server accepts no BTPS_EVENT and no DETAILS_RES
 });
 
 const server = new BtpsServer({
@@ -409,7 +403,9 @@ For multi-tenant applications, you can use different storage backends per tenant
 
 ```typescript
 import { BtpsServer } from '@btps/sdk/server';
+import { AbstractTrustStore, type BTPKnownArtifactQuery, type BTPTrustRecord } from '@btps/sdk/trust';
 import { MongoTrustStore } from './storage/MongoTrustStore';
+import { artifacts } from './storage/artifacts'; // your table of the artifacts you sent and received
 import { readFileSync } from 'fs';
 
 class MultiTenantTrustStore extends AbstractTrustStore<BTPTrustRecord> {
@@ -444,7 +440,16 @@ class MultiTenantTrustStore extends AbstractTrustStore<BTPTrustRecord> {
     return created;
   }
 
-  // Implement other methods similarly...
+  // update, delete and getAll route to the tenant's store the same way
+
+  // Whether an artifact passed between these two, in either direction, from your platform's own records.
+  // Asked for every BTPS_EVENT and, since 1.2, every DETAILS_RES (see Data Storage Support).
+  async isKnownArtifact({ artifactId, from, to }: BTPKnownArtifactQuery): Promise<boolean> {
+    return (
+      (await artifacts.exists({ id: artifactId, from, to })) ||
+      (await artifacts.exists({ id: artifactId, from: to, to: from }))
+    );
+  }
 
   // A record id (computeTrustId) is a SHA-256 hash: no tenant can be read from it.
   // Keep which tenant each record belongs to; in production, in your own database.

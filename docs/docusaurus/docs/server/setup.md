@@ -52,8 +52,13 @@ BTPS requires a trust store to manage trust relationships. There are two main op
   - **Usage:**
     ```js
     import { JsonTrustStore } from '@btps/sdk/trust';
-    const trustStore = new JsonTrustStore({ connection: './trust.json' });
+    const trustStore = new JsonTrustStore({
+      connection: './trust.json',
+      // Since 1.2: answer from wherever your platform keeps the artifacts it sent and received
+      isKnownArtifact: ({ artifactId, from, to }) => myArtifacts.isBetween(artifactId, from, to),
+    });
     ```
+  - **Events need `isKnownArtifact`:** the server accepts a `BTPS_EVENT`, and a `DETAILS_RES`, only when the store knows the artifact it names. `JsonTrustStore` keeps no artifacts, so without this callback it accepts none. See [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows).
 - **Database-backed Trust Stores (Recommended for Production):**
   - **Best for:** High scalability, high throughput, multi-tenant, or enterprise deployments.
   - **Options:** MongoDB, SQL, DynamoDB, Postgres, and more. See [Advanced Usage](./advancedUsages.md) for implementation examples.

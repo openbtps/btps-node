@@ -16,6 +16,8 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'crypto';
 import { BtpsClient } from '../../src/client/btpsClient.js';
 import { cosign } from '../../src/core/trust/cosignatures.js';
+import { startTimestampAuthority } from '../timestampAuthority.js';
+
 import { signKeyRotation } from '../../src/core/trust/keyRotation.js';
 import { computeId } from '../../src/core/utils/index.js';
 import { BTP_PROTOCOL_VERSION } from '../../src/core/server/constants/index.js';
@@ -36,6 +38,9 @@ import {
   type Provider,
   type User,
 } from './harness.js';
+
+// Since 1.2: every cosignature travels with its RFC 3161 token, which its sender's provider asks for first.
+const tsa = startTimestampAuthority('E2E TSA');
 
 vi.mock('dns/promises', async () => (await import('./zone.js')).dnsModule);
 
@@ -120,7 +125,14 @@ describe('journey: a hosted identity, with no key in DNS, signs', () => {
         eventType: 'accepted',
         agreement: ref,
       },
-      { extra: { id, relatesTo, cosignatures: [cosignature] } },
+      {
+        extra: {
+          id,
+          relatesTo,
+          cosignatures: [cosignature],
+          timestamps: await (await tsa).stamp([cosignature]),
+        },
+      },
     );
 
     expect((await deliver(event)).response?.status).toMatchObject({ ok: true, code: 200 });

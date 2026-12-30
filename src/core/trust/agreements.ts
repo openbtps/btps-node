@@ -144,6 +144,24 @@ export const agreementOrderProblem = (
 const sameRef = (a: BTPAgreementRef, b: BTPAgreementRef) =>
   sameIdentity(a.originator, b.originator) && a.id === b.id && a.contentSha256 === b.contentSha256;
 
+/** Since 1.2: a signer's entry in an agreement, by its address. */
+const agreementSignerOf = (
+  agreement: Pick<BTPAgreementDoc, 'acceptance'>,
+  signer: string,
+): BTPAgreementDoc['acceptance']['signers'][number] | undefined =>
+  agreement.acceptance.signers.find(({ address }) => sameIdentity(address, signer));
+
+/**
+ * Since 1.2: whether `statement` is an email signer's (its entry in the agreement has an `email`) and does not
+ * carry the signer's own `name`, which an email signer's answer, accepted or declined, always carries.
+ */
+const emailSignerUnnamed = (
+  agreement: Pick<BTPAgreementDoc, 'acceptance'>,
+  statement: Pick<BTPAgreementStatement, 'signer' | 'name'>,
+): boolean =>
+  agreementSignerOf(agreement, statement.signer)?.email !== undefined &&
+  statement.name === undefined;
+
 /**
  * Since 1.2: why an opened answer does not answer its agreement, or undefined:
  * the originator's platform's check, never the server's. `envelope` is the
@@ -152,7 +170,8 @@ const sameRef = (a: BTPAgreementRef, b: BTPAgreementRef) =>
  * receiver's copy, and `earlier` the cosignatures already taken, in order,
  * each with its opened statement. The statement names this agreement and its
  * terms exactly, is its sender's own, is signed by the deadline, and follows
- * the signers' order. Signatures are not part of this: the server checked
+ * the signers' order. Since 1.2, an email signer's (one whose entry in
+ * `acceptance.signers` has an `email`) carries its own `name`. Signatures are not part of this: the server checked
  * them on receipt (cosignaturesProblem).
  */
 export const agreementStatementProblem = (
@@ -185,6 +204,9 @@ export const agreementStatementProblem = (
   }
   if (by !== undefined && Date.parse(statement.signedAt) > Date.parse(by)) {
     return 'signedAt is no later than acceptance.by';
+  }
+  if (emailSignerUnnamed(agreement, statement)) {
+    return "an email signer's statement carries its name";
   }
   return agreementOrderProblem(
     { from: statement.signer, previous: statement.previous },

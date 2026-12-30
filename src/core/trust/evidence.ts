@@ -51,6 +51,7 @@ import type {
   BTPKeyExpiryReason,
   BTPAgreementStatement,
   BTPCosignature,
+  BTPCosignatureTimestamp,
 } from './types.js';
 import {
   cosignatureSha256,
@@ -182,6 +183,14 @@ export type BTPEvidenceFacts = {
     /** Since 1.2: its opened statement is the exact text its cosignature signed, and says what it says */
     statementMatches: boolean;
     signer: string;
+    /** Since 1.2: the signer's legal name, from its entry in the agreement, when it has one */
+    name?: string;
+    /** Since 1.2: the signer's email, from its entry in the agreement: present for an email signer only */
+    email?: string;
+    /** Since 1.2: the name the signer gave in its own opened statement, when it gave one */
+    signedName?: string;
+    /** Since 1.2, for an email signer only: its opened statement carries its own name, as an email signer's must */
+    nameGiven?: boolean;
     /** What it decided, from its opened statement; absent when that is not the statement it signed */
     decision?: 'accepted' | 'declined';
     /** The key its signature was checked with: the signer's identity key, or its device's key */
@@ -204,8 +213,8 @@ export type BTPEvidenceFacts = {
     keyChain?: BTPEvidenceKeyChainFacts;
   }[];
   /**
-   * Every fact above holds, and every signer accepted, once. A timestamp is
-   * optional and never part of it. Checked against the bundle's own keys: it
+   * Every fact above holds, and every signer accepted, once (since 1.2, an
+   * email signer naming itself too). A timestamp is never part of it. Checked against the bundle's own keys: it
    * says the bundle is consistent, not that each key was its identity's.
    */
   complete: boolean;
@@ -520,8 +529,14 @@ export const verifyEvidenceBundle = async (
     // An unusable statement says nothing: what holds of it is only what its signed cosignature says.
     const statement = opened[i];
     const named = cosignature.ref;
+    // Since 1.2: who the agreement says the signer is, and the name it gave itself.
+    const entry = signers.find(({ address }) => sameIdentity(address, cosignature.signer));
     const facts = {
       signer: cosignature.signer,
+      ...(entry?.name !== undefined && { name: entry.name }),
+      ...(entry?.email !== undefined && { email: entry.email }),
+      ...(statement?.name !== undefined && { signedName: statement.name }),
+      ...(entry?.email !== undefined && { nameGiven: statement?.name !== undefined }),
       ...(statement && { decision: statement.decision }),
       ...cosignatureSignatureFacts(cosignature, keyOf),
       ...cosignatureKeys(cosignature, keyOf),
@@ -552,7 +567,7 @@ export const verifyEvidenceBundle = async (
     });
     return facts;
   });
-  // Timestamps are optional: each is reported with its statement and decides nothing.
+  // Each timestamp is reported with its statement and decides nothing here: every server checked it on receipt.
   const timestamped: BTPEvidenceFacts['statements'] = await Promise.all(
     statementFacts.map(async (facts, i) => {
       const sha256 = answered[i]?.sha256 ?? '';
@@ -686,7 +701,8 @@ export const verifyEvidenceBundle = async (
         fact.agreementMatches &&
         fact.termsMatch &&
         fact.withinDeadline &&
-        fact.inOrder,
+        fact.inOrder &&
+        fact.nameGiven !== false,
     );
   return {
     contentSha256: agreementContentSha256(agreement),
@@ -713,6 +729,10 @@ export const verifyEvidenceBundle = async (
  * key `keyOf` no longer finds (its DNS record retired) is taken from its
  * identity's chain. And `arrivals`, signed with `signArrival` as each
  * statement arrived. Their signers' keys join `keys`.
+ *
+ * Since 1.2, `timestamps`: the RFC 3161 tokens that travelled beside the
+ * cosignatures (each artifact's `timestamps`), exactly as received. The bundle
+ * keeps one for each of its cosignatures, by its SHA-256, and nothing else.
  */
 export const buildEvidenceBundle = (
   parts: Pick<BTPEvidenceBundle, 'originator' | 'agreement'> & {
@@ -721,10 +741,18 @@ export const buildEvidenceBundle = (
     statements: BTPAgreementStatement[];
     keyChains?: BTPEvidenceKeyChain[];
     arrivals?: BTPEvidenceArrival[];
+    /** Since 1.2: the tokens that travelled beside the cosignatures, from every artifact that carried them */
+    timestamps?: BTPCosignatureTimestamp[];
   },
   keyOf: BTPKeyOf,
 ): BTPEvidenceBundle => {
   const { originator, agreement, cosignatures, statements, keyChains, arrivals } = parts;
+  // Since 1.2: one token for each cosignature, as it travelled: the same token comes again on every forward.
+  const timestamps = cosignatures.flatMap((cosignature) => {
+    const sha256 = cosignatureSha256(cosignature);
+    const stamp = parts.timestamps?.find(({ cosignatureSha256: named }) => named === sha256);
+    return stamp ? [{ cosignatureSha256: sha256, token: stamp.token }] : [];
+  });
   const needed: [string, string][] = [[originator, agreement.originatorSignature.selector]];
   for (const cosignature of cosignatures) {
     if (cosignature.selector !== undefined) {
@@ -774,6 +802,7 @@ export const buildEvidenceBundle = (
     cosignatures,
     statements: statements.map(cosignedStatementText),
     keys,
+    ...(timestamps.length && { timestamps }),
     ...(keyChains?.length && { keyChains }),
     ...(arrivals?.length && { arrivals }),
   } as BTPEvidenceBundle;
@@ -826,9 +855,18 @@ export const describeEvidenceFacts = (facts: BTPEvidenceFacts): string => {
   facts.statements.forEach((s, i) => {
     const key = s.keyKind === 'device' ? `device, delegated by ${s.delegatedBy}` : 'identity';
     const attested = s.attestedBy ? `, attested by ${s.attestedBy}` : '';
+    // Since 1.2: who the agreement names, and an email signer by the name it gave itself.
+    const entry = [s.name, s.email].filter((part) => part !== undefined).join(', ');
+    const own =
+      s.nameGiven === undefined
+        ? s.signedName === undefined
+          ? []
+          : [`   signed as ${s.signedName}`]
+        : [`   email signer, signed as ${s.signedName ?? 'NO NAME GIVEN'}`];
     lines.push(
       '',
-      `${i + 1}. ${s.signer}: ${s.decision ?? 'its statement is not the one it signed'} (${key}${attested})`,
+      `${i + 1}. ${s.signer}${entry ? ` (${entry})` : ''}: ${s.decision ?? 'its statement is not the one it signed'} (${key}${attested})`,
+      ...own,
       `   key ${keyText(s.key)}`,
       ...(s.delegationKey ? [`   delegation key ${keyText(s.delegationKey)}`] : []),
       `   signature ${mark(s.signatureValid)}, the statement it signed ${mark(s.statementMatches)}, this agreement ${mark(s.agreementMatches)}`,

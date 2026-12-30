@@ -16,10 +16,11 @@ export class TrustRecord {
 
   @Prop({
     required: true,
-    enum: ['pending', 'accepted', 'rejected'],
+    enum: ['pending', 'accepted', 'rejected', 'revoked', 'blocked'],
     index: true,
   })
-  status: 'pending' | 'accepted' | 'rejected' = 'pending';
+  status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'blocked' =
+    'pending';
 
   @Prop({ required: true })
   createdAt!: string;
@@ -48,6 +49,16 @@ export class TrustRecord {
 
   @Prop({ enum: ['unencrypted', 'encrypted', 'mixed'], default: 'encrypted' })
   privacyType: 'unencrypted' | 'encrypted' | 'mixed' = 'encrypted';
+
+  @Prop()
+  retryAfterDate?: string;
+
+  // Since 1.2: the id of the trust request it came from, which a renewing request names.
+  @Prop()
+  requestId?: string;
+
+  @Prop({ type: Object })
+  permissions?: Record<string, unknown>;
 
   @Prop({ type: Object })
   metadata?: Record<string, unknown>;

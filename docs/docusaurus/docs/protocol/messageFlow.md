@@ -174,15 +174,15 @@ sequenceDiagram
     S->>S: Create BTPS artifact with document, and since 1.2 permissions, entityType, given
     S->>S: Optionally encrypt the document to the receiver's public key
     S->>S: Sign the artifact with its own private key
-    S->>S: Store its own trust record (pending)
+    S->>S: Store its own trust record (pending), requestId = the request's id
     S->>R: Send BTPS artifact
 
     R->>R: Check size, version, signature and time window
     R->>R: Since 1.2, check the permission names on the envelope
-    R->>R: Check existing trust: refuse if active (unless a change), blocked or before retryAfterDate
+    R->>R: Check existing trust: refuse if active (unless a change, or a renewal naming its requestId), blocked or before retryAfterDate
     R->>R: Hand to the receiver's handler
     R->>R: Decrypt (if encrypted) and check the trust request document and its values
-    R->>R: Create trust record (pending), set retryAfterDate (anti-spam)
+    R->>R: Create trust record (pending, requestId), set retryAfterDate (anti-spam)
     R->>R: Make decision (accept, grant all or part, reject, block)
     R->>R: Update trust record status
 
@@ -201,9 +201,9 @@ sequenceDiagram
 4. **Cryptographic Signing**: BTPS artifact, including any ciphertext, signed with the sender's private key
 5. **Transmission**: BTPS artifact sent to receiver's BTPS server; the sender keeps a `pending` record of its request
 6. **Server Checks**: Receiver's server checks size, version, the sender's signature and the time window
-7. **Trust Check**: A request is refused while trust is already active, blocked, or before `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes a change (`change: true`), one at a time
+7. **Trust Check**: A request is refused while trust is already active, blocked, or before `retryAfterDate`; the sender sees `BTP_ERROR_TRUST_NOT_ALLOWED`. Since 1.2, an active trust takes a change (`change: true`), one at a time. It also takes a renewal: a request whose `renews` names the trust's `requestId`, once, after its requester ended the trust on its own side ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust))
 8. **Decryption**: Receiver decrypts the document with its own private key, if it was encrypted
-9. **Trust Record Creation**: Receiver creates trust record with `pending` status
+9. **Trust Record Creation**: Receiver creates trust record with `pending` status and, since 1.2, `requestId`, the request's `id` (a renewal too, under its new id)
 10. **Anti-Spam Protection**: `retryAfterDate` set (recommended: 24 hours)
 11. **Decision Process**: Receiver reviews trust request document and makes decision
 12. **Response Creation**: Receiver creates trust response document
@@ -235,7 +235,7 @@ sequenceDiagram
     S->>R: Send BTPS artifact
 
     R->>R: Server: size, format (a plain document is checked here), version
-    R->>R: Server: verify sender signature, its key against the key chain, any cosignatures, time window
+    R->>R: Server: verify sender signature, its key against the key chain, any cosignatures and their timestamps, time window
     R->>R: Server: check trust relationship, privacy type, and send:documentType granted
     R->>R: Platform middleware, if added (event chain, agreement order, details)
     R->>R: Server: hand to the receiver's handler, then answer the sender
@@ -254,11 +254,11 @@ sequenceDiagram
    - **`mixed`**: Either is accepted
 4. **Cryptographic Signing**: BTPS artifact, including any ciphertext, signed with the sender's private key
 5. **Transmission**: BTPS artifact sent to receiver's BTPS server
-6. **Server Checks**: Size, format and version, then the sender's signature and, since 1.2, each [cosignature](./specifications/transporter-artifact.md#cosignatures) an agreement's event carries, and the time window
+6. **Server Checks**: Size, format and version, then the sender's signature and, since 1.2, each [cosignature](./specifications/transporter-artifact.md#cosignatures) an agreement's event carries and the [timestamp token](./specifications/transporter-artifact.md#timestamps) beside it, and the time window
 7. **Trust Verification**: Receiver's server checks the sender is trusted and sent with the agreed privacy type, and, under a trust with permissions, that its `documentType` is granted
 8. **Hand-over**: The platform's own middleware runs, if added ([Your platform's checks](../features/platformChecks.md)); then the artifact goes to the receiver's handler, and the sender gets its answer once the handler returns
 9. **Storage**: Document stored in receiver's inbox system
-10. **Decryption**: The receiver verifies the signature again, decrypts with its own private key, and checks the document, its `documentType` and any BoundView (`decryptVerify`); since 1.2, it also opens each cosignature addressed to it
+10. **Decryption**: The receiver verifies the signature again, decrypts with its own private key, and checks the document, its `documentType` and any BoundView (`decryptVerify`); since 1.2, it also opens each cosignature addressed to it, and holds its timestamp to the statement's `signedAt`
 11. **Processing**: Document processed by the receiver's application
 
 The server never decrypts: a document sent in the clear is checked at the server, an encrypted one only by the receiver after decrypting.
@@ -302,9 +302,16 @@ graph TD
 ```mermaid
 graph TD
     A[Identity Verified] --> T{Artifact type}
-    T -->|TRUST_REQ| R1{Trust active, blocked, or before retryAfterDate?}
-    R1 -->|Yes| H[Reject - TRUST_NOT_ALLOWED]
-    R1 -->|No| G[Trust Verified]
+    T -->|TRUST_REQ| R1{Trust active?}
+    R1 -->|Yes| R2{"Since 1.2: a change with none pending, or a renewal naming its requestId?"}
+    R2 -->|A change| G[Trust Verified]
+    R2 -->|A renewal| R3
+    R2 -->|No| H[Reject - TRUST_NOT_ALLOWED]
+    R1 -->|No| R4{A change or a renewal?}
+    R4 -->|Yes| H
+    R4 -->|No| R3{Blocked, or before retryAfterDate?}
+    R3 -->|Yes| H
+    R3 -->|No| G
     T -->|TRUST_RES| S1{Requester holds a pending record for this pair?}
     S1 -->|No| H
     S1 -->|Yes| G
@@ -352,6 +359,8 @@ graph TD
 
 The rules are the same at every provider: the sender's SDK checks a document before encrypting it, and the receiver's after decrypting it.
 
+An active trust refuses a bare trust request: that refusal is the shield against repeated asking. It takes a change while none is pending, and a renewal whose `renews` names the trust's `requestId`, which then still meets the blocked and `retryAfterDate` checks. The provider records a renewal it takes as a new pending request under the new request's id, so it works once ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust)).
+
 On the wire, a trust refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`, except an expired trust (`BTP_ERROR_TRUST_EXPIRED`) and a privacy-type mismatch (`BTP_ERROR_PRIVACY_TYPE`). The server keeps the precise reason for its own logs.
 
 ---
@@ -387,6 +396,36 @@ Receiver → Sender: Trust Response BTPS Artifact
     "name": "Vendor Corp",
     "email": "billing@vendor.com",
     "reason": "To send monthly invoices",
+    "phone": "+1-555-0123"
+  },
+  "signature": {
+    "algorithmHash": "sha256",
+    "value": "BASE64-SIGNATURE",
+    "fingerprint": "BASE64-FINGERPRINT"
+  },
+  "encryption": null
+}
+```
+
+**A renewing request**, since 1.2: the same vendor ended that trust on its own side and asks for it again. `renews` names the `id` of the request the trust came from, which the client's record keeps as `requestId`. It is a whole new request with a new `id`, so it asks for its permissions afresh, and it never carries `change` ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust)):
+
+```json btps=transporter
+{
+  "version": "1.2.0",
+  "id": "5c9d1e72-4a6b-4f3c-8d20-7e1f3a5b9c64",
+  "issuedAt": "2026-12-01T09:00:00.000Z",
+  "type": "TRUST_REQ",
+  "from": "billing$vendor.com",
+  "to": "pay$client.com",
+  "selector": "btps1",
+  "permissions": [{ "name": "send:invoice", "required": true }],
+  "entityType": "organisation",
+  "renews": "1e5a7b3f-9c2d-4f8b-a04e-3d6c8b0a2f15",
+  "document": {
+    "id": "5c9d1e72-4a6b-4f3c-8d20-7e1f3a5b9c64",
+    "name": "Vendor Corp",
+    "email": "billing@vendor.com",
+    "reason": "To send monthly invoices again",
     "phone": "+1-555-0123"
   },
   "signature": {

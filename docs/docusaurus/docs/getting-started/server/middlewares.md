@@ -137,7 +137,7 @@ The same pattern filters anything else, such as duplicates or blocked addresses:
 
 ## Your Platform's Checks
 
-Since 1.2, a server checks only structure, signatures, the trust and its permissions, and that an event or a details response names an artifact your store knows (`isKnownArtifact`). Checks that need more of your platform's own records are yours, and the SDK ships each as middleware from `@btps/sdk/server/core`, off until you add it with your own lookups. Each runs after the server's trust check and refuses in flight with its BTPS error, the reason in its message:
+Since 1.2, a server checks only structure, signatures, the trust and its permissions, and that an event or a details response names an artifact your store knows (`isKnownArtifact`). That answer is the trust store's, asked inside the server's trust check: middleware can only refuse, so it cannot stand in for it (for `JsonTrustStore`, give it an `isKnownArtifact` callback, see [Which artifacts your platform knows](./dataStorageSupport.md#which-artifacts-your-platform-knows)). Checks that need more of your platform's own records are yours, and the SDK ships each as middleware from `@btps/sdk/server/core`, off until you add it with your own lookups. Each runs after the server's trust check and refuses in flight with its BTPS error, the reason in its message:
 
 | Middleware                              | Refuses                                                                                  | Error                            |
 | --------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------- |

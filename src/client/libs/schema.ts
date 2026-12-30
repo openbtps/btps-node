@@ -19,6 +19,7 @@ import { validateAgentDocument } from '@core/server/schemas/helpers.js';
 import {
   BtpAuthReqDocSchema,
   BtpCosignatureSchema,
+  BtpCosignatureTimestampSchema,
   BtpDetailsNoteDocSchema,
   BtpDocSchema,
 } from '@core/server/schemas/btpsDocsSchema.js';
@@ -78,10 +79,16 @@ export const BtpsAgentCommandSchema = z.object({
     entityType: z.enum(ENTITY_TYPES).optional(),
     given: z.array(z.string()).optional(),
     change: z.literal(true).optional(),
+    renews: z.string().min(1).max(BTPS_FIELD_LIMITS.trustRequest.renews).optional(),
     granted: z.array(z.string()).optional(),
     // Since 1.2: cosignatures, as the transporter artifact carries them; the receiving server checks them.
     cosignatures: boundedArray(
       BtpCosignatureSchema,
+      BTPS_FIELD_LIMITS.agreement.signers,
+    ).optional(),
+    // Since 1.2: a timestamp token beside each cosignature; the receiving server checks them.
+    timestamps: boundedArray(
+      BtpCosignatureTimestampSchema,
       BTPS_FIELD_LIMITS.agreement.signers,
     ).optional(),
   }).optional(),
@@ -92,6 +99,7 @@ const TRUST_OPTION_ACTIONS = {
   permissions: ['trust.request'],
   given: ['trust.request'],
   change: ['trust.request'],
+  renews: ['trust.request'],
   granted: ['trust.respond'],
   entityType: ['trust.request', 'trust.respond'],
 } as const;
@@ -145,7 +153,7 @@ export const BtpsAgentCommandCallSchema = BtpsAgentCommandSchema.refine(
       ),
     {
       message:
-        'options.permissions, given and change are only on trust.request, granted only on trust.respond, and entityType on either',
+        'options.permissions, given, change and renews are only on trust.request, granted only on trust.respond, and entityType on either',
       path: ['options'],
     },
   )
@@ -198,6 +206,26 @@ export const BtpsAgentCommandCallSchema = BtpsAgentCommandSchema.refine(
     message: 'options.cosignatures is only on event.send: only a BTPS_EVENT carries cosignatures',
     path: ['options', 'cosignatures'],
   })
+  .refine(
+    (data) =>
+      data.options?.timestamps === undefined ||
+      (data.actionType === 'event.send' && data.options.cosignatures !== undefined),
+    {
+      message: 'options.timestamps is only on event.send, beside options.cosignatures',
+      path: ['options', 'timestamps'],
+    },
+  )
+  .refine(
+    (data) =>
+      data.options?.cosignatures === undefined ||
+      data.options.timestamps?.length === data.options.cosignatures.length,
+    {
+      // Since 1.2: a receiving server refuses cosignatures without their tokens (BTP_ERROR_COSIGNATURE_TIMESTAMP).
+      message:
+        'options.cosignatures travel with options.timestamps, one token for each cosignature',
+      path: ['options', 'timestamps'],
+    },
+  )
   .refine((data) => data.options?.syncOf === undefined || data.actionType === 'artifact.send', {
     message: 'options.syncOf is only on artifact.send',
     path: ['options', 'syncOf'],

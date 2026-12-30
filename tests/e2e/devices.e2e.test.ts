@@ -26,6 +26,8 @@ import fs from 'fs';
 import path from 'path';
 import { agreementRef, signAgreement } from '../../src/core/trust/agreements.js';
 import { cosign } from '../../src/core/trust/cosignatures.js';
+import { startTimestampAuthority } from '../timestampAuthority.js';
+
 import type { BTPAgreementStatement } from '../../src/core/trust/types.js';
 import { computeAgentTrustId } from '../../src/core/trust/trustUtils.js';
 import { wrapForAgent } from '../../src/server/libs/wrapForAgent.js';
@@ -54,6 +56,9 @@ import {
   type Provider,
   type User,
 } from './harness.js';
+
+// Since 1.2: every cosignature travels with its RFC 3161 token, which its sender's provider asks for first.
+const tsa = startTimestampAuthority('E2E TSA');
 
 vi.mock('dns/promises', async () => (await import('./zone.js')).dnsModule);
 
@@ -485,13 +490,14 @@ describe('journey: a user registers a phone', () => {
       'event.send',
       receiver.identity,
       event(forgedId, 'accepted') as unknown as BTPDocument,
-      { relatesTo: copy.id, cosignatures: [forged] },
+      { relatesTo: copy.id, cosignatures: [forged], timestamps: await (await tsa).stamp([forged]) },
     );
     const { response, error } = await phone(agentId, deviceKeys, user.identity).command(
       'event.send',
       receiver.identity,
       event(id, 'accepted') as unknown as BTPDocument,
-      { relatesTo: copy.id, cosignatures: [own] },
+      // Its token, which the phone's platform asked its authority for, beside it.
+      { relatesTo: copy.id, cosignatures: [own], timestamps: await (await tsa).stamp([own]) },
     );
 
     expect(error).toBeUndefined();
@@ -520,7 +526,13 @@ describe('journey: a user registers a phone', () => {
       'BTPS_EVENT',
       event(completeId, 'agreement_complete'),
       {
-        extra: { id: completeId, relatesTo: copy.id, cosignatures: [forwarded] },
+        // Its token exactly as it arrived beside it.
+        extra: {
+          id: completeId,
+          relatesTo: copy.id,
+          cosignatures: [forwarded],
+          timestamps: answer.timestamps,
+        },
       },
     );
     expect((await deliver(complete)).response?.status).toMatchObject({ ok: true, code: 200 });

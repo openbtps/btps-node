@@ -26,6 +26,7 @@ export {
   checkBoundView,
   writtenValue,
   CONTRAST_WORK_LIMIT,
+  KEY_FACTS_WORK_LIMIT,
   type BTPBoundViewResult,
   type BTPBoundViewProblem,
   type BTPBoundViewCheck,

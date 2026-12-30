@@ -4,6 +4,245 @@ All notable changes to `@btps/sdk` and the BTPS protocol it implements. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0-rc.3.8] — 2026-12-30 (beta, release candidate)
+
+A requester that ends a trust on its own side can ask for it again. Before,
+its receiver's provider, never told of the end, still held the trust as active
+and refused every new request as already trusted, until the trust expired (up
+to a year). A request may now name the trust its sender ended (`renews`); it
+is taken once, as a new pending request. A bare request on an active trust is
+still refused.
+
+A long invoice keeps its BoundView. Its limits are raised so that a document
+of several hundred lines fits: 5,000 text elements over about 30 A4 pages,
+where 1,000 stopped a typical design at 50 to 150 lines. The receiver's
+checks are made faster to match, with the same results, and the key facts
+check gets a work budget, as the contrast check has. `BTPS_FIELD_LIMITS`
+can now be imported, so a platform checks against the protocol's own
+numbers. Everything else is as in rc.3.7 below; `@btps/boundview` is released in step
+and now needs this SDK.
+
+Once an agreement is complete, every party's evidence is the same, on any
+provider. Every cosignature now travels with an RFC 3161 timestamp token,
+which the provider sending it asks an authority for before it sends, and
+which every BTPS server checks on receipt without decrypting; the originator
+forwards each token with its cosignature as received, so every party's
+evidence bundle holds the same tokens. **An answer or forward without its
+tokens is now refused** (`BTP_ERROR_COSIGNATURE_TIMESTAMP`), an rc.3.7 one
+included. An agreement may name each signer's legal name and email, and a
+signer who signs through a guest address made from an email (an email signer)
+names itself in its answer.
+
+### Decided
+
+- A bare trust request on an active trust stays refused
+  (`BTP_ERROR_TRUST_ALREADY_ACTIVE`): that refusal is the shield against
+  repeated asking. Only a request naming the ended trust's request id
+  (`renews`) gets through, once. (Founder, 2026-12-21.)
+- A trust record keeps the id of the request it came from (`requestId`). A
+  provider MUST write it on every trust it records from this release on; a
+  record made before has none and cannot be renewed: that pair recovers when
+  the trust expires. (Founder, 2026-12-21.)
+- The SDK server never writes a trust record: the provider records a renewal
+  as pending in its handler. (Founder, 2026-11-07.)
+- The release is 1.2.0-rc.3.8. (Founder, 2026-12-21.)
+- Once an agreement is complete, every party's evidence is identical, on any
+  provider: a timestamp token beside every cosignature is required, and an
+  email signer is shown by legal name, guest address and email. Which
+  timestamp authority to trust is not judged by BTPS: any valid authority's
+  token passes, and `trusted` stays a reported fact. Answers without tokens,
+  rc.3.7's among them, are refused: agreements are 1.2 only, and 1.2 has had
+  no final release. (Founder, 2026-12-30.)
+
+### Added
+
+- **`renews`, a request that asks again for the trust its sender ended.** A
+  new `TRUST_REQ` envelope field, 1.2.0 only (so the request carries
+  permissions), never with `change`, at most 100 characters
+  (`BTPS_FIELD_LIMITS.trustRequest.renews`): the `requestId` of the ended
+  trust. `validateTrustRequest` takes it only while the receiver's record is
+  active and keeps that same `requestId`, and all the other limits hold
+  (blocked, `retryAfterDate`); otherwise it is refused,
+  `BTP_ERROR_TRUST_NOT_ALLOWED`. A record without `requestId` cannot be
+  renewed. The provider records a taken renewal as a new pending request under
+  the new request's id, so a repeat naming the old id no longer matches: it
+  works once per trust. A device sets it with `trust.request`'s
+  `options.renews`; to a 1.1 receiver it is left out with the other permission
+  fields (`shaped.leftOut`), and that receiver refuses the request as already
+  trusted.
+- **`renewsActiveTrust`.** A renewal that was taken reaches the Transporter
+  handlers flagged as one: a third handler argument, `BTPArrivalFacts`
+  (`{ renewsActiveTrust?: true }`), and the same field on what `forwardTo` and
+  onArtifact middleware get.
+- **`BTPTrustRecord.requestId`**, optional: the id of the trust request the
+  trust came from (`BtpTrustRecordSchema` takes it).
+- **Golden vectors**: `test/vectors/trust-renewal.vectors.json`, renewing
+  envelopes to accept and refuse, and requests, bare and renewing, against the
+  receiver's record.
+
+- **A work budget for the key facts check** (`KEY_FACTS_WORK_LIMIT`,
+  500,000, from `@btps/sdk/server` and `@btps/sdk/boundview`, beside
+  `CONTRAST_WORK_LIMIT`). The check counts its work: each key fact written
+  in each format its kind is drawn in, and each character a text that writes
+  it shows. A BoundView that would need more fails the check with
+  `{ check: 'keyFacts', message: 'it is too complex to check its key facts' }`:
+  it is not shown, and the document is accepted, as for any BoundView that
+  fails a check. A crafted BoundView, a money format of its own for each of
+  5,000 texts over a document of 10,000 lines (20,000 key facts), cost a
+  receiver 57 s at rc.3.7's caps (100,000,000 steps at the new ones); it now
+  stops at the budget, in about 0.5 s on the bench. The long invoice above
+  needs about 42,000, under a tenth of it. Under the budget every result is
+  as before.
+
+- **`BTPS_FIELD_LIMITS` from `@btps/sdk` and `@btps/sdk/boundview`.** The
+  protocol's field limits, read-only (`as const`), the same object from
+  both, so a platform checks a document or a BoundView against the numbers
+  a receiver uses instead of copying them. `@btps/sdk/boundview` stays safe
+  for a browser or a web worker: the limits are plain numbers and bring no
+  server code with them. (`@btps/sdk/server` has exported them all along.)
+- `bench/boundView.bench.ts`: what a receiver spends on a long invoice's
+  BoundView, at rc.3.7's caps and at rc.3.8's, and on one crafted to cost.
+
+- **`timestamps`, an RFC 3161 token beside each cosignature.** A new
+  transporter artifact field, `[{ cosignatureSha256, token }]`, 1.2.0 only,
+  allowed only beside `cosignatures`, and required with them, on an answer
+  (`accepted`, `declined`), `agreement_progress` and `agreement_complete`:
+  exactly one token per cosignature, matched by its SHA-256
+  (`cosignatureSha256`), and none for anything else. `token` is a
+  TimeStampToken in base64, at most 16,384 characters
+  (`BTPS_FIELD_LIMITS.agreement.timestampTokenChars`); at most
+  `agreement.signers` (20) tokens. The provider that sends a cosignature
+  asks its authority for the token before sending (`timestampRequest`, then
+  `timestampTokenOf` on the reply; the SDK makes no network call); the
+  originator forwards each token with its cosignature exactly as received.
+  A device sends them with `event.send`'s `options.timestamps`, beside
+  `options.cosignatures`. An artifact carrying either is stamped 1.2.0.
+- **`BTP_ERROR_COSIGNATURE_TIMESTAMP`** (400, "A cosignature's timestamp is
+  missing or invalid", the broken rule after a colon). Every BTPS server
+  checks the tokens on receipt, after the cosignatures' signatures, without
+  decrypting, and refuses the artifact when a token is missing or extra, its
+  imprint is not that cosignature's SHA-256, its signature does not verify
+  with the certificate it carries, that certificate is not a timestamp
+  authority's (RFC 3161 §2.3: its one extended key usage, timeStamping,
+  critical), or its time is later than the server's clock plus its artifact
+  time window (`maxArtifactAgeSeconds`, 300 seconds by default).
+  `decryptVerify` also refuses, with the same error, a statement it opens
+  whose token is missing or dated earlier than the statement's `signedAt`
+  less 300 seconds.
+- **`cosignatureTimestampsProblem(artifact, { now?, maxSkewSeconds? })`** and
+  **`statementTimestampProblem(cosignature, statement, timestamps, { maxSkewSeconds? })`**,
+  from `@btps/sdk/trust`: the receipt check and the opening check, for a
+  platform that runs them itself. **`BTPCosignatureTimestamp`**, the entry's type.
+- **A signer's `name` and `email` in an agreement.** Each entry of
+  `acceptance.signers` may carry `name`, the signer's legal name (plain text,
+  1 to 200 characters, the same rule as a signatory's name,
+  `BTPS_FIELD_LIMITS.signature.text`), and `email` (an RFC 5321
+  address, lower case, at most 254 characters,
+  `BTPS_FIELD_LIMITS.agreement.signerEmail`), signed by the originator with
+  the rest. A signer whose entry has an `email` is an email signer.
+- **`name` on a statement** (`BTPAgreementStatement`), the signer's own legal
+  name, by the same rules: required in an email signer's answer, accepted or
+  declined, optional for any other. The statement is encrypted, so no server
+  sees it: `agreementStatementProblem` refuses an email signer's statement
+  without it ("an email signer's statement carries its name").
+- **Evidence names its signers and keeps every token.** `buildEvidenceBundle`
+  takes `timestamps`, the tokens that travelled beside the cosignatures, and
+  keeps one for each of its cosignatures (the bundle stays
+  `btps-evidence/1`; a bundle token is base64 of at most 16,384 characters
+  too). `verifyEvidenceBundle` reports, for each statement, its entry's
+  `name` and `email`, the statement's own name (`signedName`) and, for an
+  email signer, `nameGiven`, which `complete` now requires.
+  `btps-verify-evidence` prints each signer with its entry's name and email,
+  an email signer by the name it signed with, and each token's authority.
+- **Golden vectors**: `agreements.vectors.json` gains a `timestamps` section
+  (receipt cases) and cases for the token's shape and place, signer names and
+  emails, and email and account signers' statements with and without a name.
+
+- **`isKnownArtifact`, a `JsonTrustStore` option.** `JsonTrustStore` takes an
+  optional callback, `(query: BTPKnownArtifactQuery) => boolean |
+  Promise<boolean>`, and answers `isKnownArtifact` with it, from wherever the
+  platform keeps the artifacts it sent and received. The store keeps trust
+  records, not artifacts, and the SDK keeps none. Without a callback it knows
+  of none, as before, so a server using it accepts no `BTPS_EVENT` and no
+  `DETAILS_RES`; a callback that throws, rejects or answers anything but
+  `true` gives `false`. It is the store's answer, not middleware's: the server
+  asks it inside its trust check, and middleware can only refuse. A subclass
+  that overrides `isKnownArtifact` works as before. New types from
+  `@btps/sdk/trust`: `JsonTrustStoreOptions` (`StorageStoreOptions` with
+  `isKnownArtifact`) and `BTPKnownArtifactQuery` (`{ artifactId, from, to }`).
+
+### Changed
+
+- **A device's own provider does not send on an ended trust.** `BtpsServer`
+  refuses a device's `artifact.send` of a document when the user's own record
+  of that trust is revoked, and its `event.send` when the user's records hold
+  no trust active either way and one revoked (`BTP_ERROR_TRUST_REVOKED`),
+  whatever the other side still holds.
+- The nest example's trust record keeps every status, `retryAfterDate`,
+  `requestId` and `permissions`.
+
+- **An answer or forward without its timestamps is refused.** An artifact
+  that carries cosignatures without one valid token for each, an rc.3.7
+  answer among them, is refused on receipt
+  (`BTP_ERROR_COSIGNATURE_TIMESTAMP`). A platform that sends answers or
+  forwards must fetch a token for each cosignature it sends of its own and
+  forward the tokens it received.
+- **Decrypting carries no certificate library.** The opening check
+  (`statementTimestampProblem`, which `decryptVerify` runs) reads only a
+  timestamp token's time, straight from the token's bytes, without `pkijs`
+  and `asn1js`, and `decryptVerify` imports nothing that loads them. So an
+  app that decrypts documents does not carry them, even where its bundler
+  packs every import whether it is loaded or not (React Native's Metro, for
+  example): `@btps/sdk/crypto`, minified, is about 233 KB, where reading the
+  time through `timestampFacts` made it about 653 KB. The check, its results
+  and its errors are unchanged, and the time read is `timestampFacts`'s
+  `time`, to the millisecond. `timestampRequest`, `timestampTokenOf`,
+  `timestampFacts` and `cosignatureTimestampsProblem` still load `pkijs` and
+  `asn1js` when used. No public API changed.
+- **An agreement's signer entry** is `{ address, name?, email? }`, was
+  `{ address }`.
+- **One limit for every name a person signs with**
+  (`BTPS_FIELD_LIMITS.signature.text`, under 1.2.0): 100 → 200 characters,
+  room for a long legal name. It covers a signatory's `name` and `title`, a
+  typed `visualSignature`'s `text`, an agreement signer entry's `name` and a
+  statement's own `name`, all plain text (no control, hidden or
+  direction-changing characters), 1 to 200. Only a limit loosens, so nothing
+  valid before is refused; a receiver on rc.3.7 or earlier refuses a
+  signatory name, title or typed signature over 100 characters. The letter
+  signatory vectors test 200 (accepted) and 201 (refused, "a name is at most
+  200 characters").
+
+- **BoundView limits for long documents** (`BTPS_FIELD_LIMITS.boundView`,
+  under 1.2.0): `textElements` 1,000 → 5,000, `elements` 2,000 → 10,000,
+  `json` 384 KiB → 1.5 MiB (1,572,864 bytes), `pageHeight` 20,000 →
+  40,000 and `position` 20,000 → 40,000. `pageHeight` is the whole canvas,
+  every page of it (`breaks` cut it into pages), and `position` bounds every
+  coordinate and size on it, so both are raised with the rest: 5,000 text
+  elements fill about 25 to 30 A4 pages (1,123 px each), past 20,000 px;
+  40,000 px is about 35. Every other limit is unchanged: `breaks` (100),
+  `pageWidth`, each element's own, images, fonts and glyphs, and the
+  artifact's size. A BoundView at the new caps is about 1.2 MB of JSON, a
+  small part of the 64 MiB every 1.2 server takes. A receiver on rc.3.7 or
+  earlier refuses a BoundView over the old caps, as not well formed; a
+  sender that sends to one keeps to the old caps or sends without a
+  BoundView, as for any document that does not fit.
+- **The BoundView checks are faster, with the same results.** A key fact's
+  texts are found by what they write, each text's value written once,
+  instead of trying every text for every fact; what lies over or under a
+  fact is found among the elements near it on the page, not among every
+  element; and the contrast check reads each colour once and works out a
+  colour's luminance once for a run of points on it, and once for a fact
+  with nothing beneath it. Every result and
+  problem is as before (checked against the old code on the vectors and on
+  thousands of altered BoundViews). Measured with `bench/boundView.bench.ts`
+  (a multi-page invoice: a sheet per page, a heading band of labels, five
+  bound values a row with a rule under it and every other row shaded), on
+  an Apple M4, Node 24, the document's schema and the checks together, as a
+  server runs them on arrival: at rc.3.7's caps (190 lines, 991 text
+  elements, 5 pages) 1,565 → 116 ms; at the new caps (967 lines, 4,996 text
+  elements, 6,496 elements, 25 pages, 1.1 MiB) 24,066 → 539 ms.
+
+
 ## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
 
 `BtpsClient` sends a large artifact without holding it twice: it writes the

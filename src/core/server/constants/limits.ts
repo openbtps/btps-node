@@ -25,6 +25,8 @@ export const BTPS_FIELD_LIMITS = {
     message: 5000,
     logoUrl: 2048,
     websiteUrl: 2048,
+    // Since 1.2, on the envelope: the request id of the trust a request renews.
+    renews: 100,
   },
   trustResponse: {
     id: 100,
@@ -61,6 +63,10 @@ export const BTPS_FIELD_LIMITS = {
     statementPaddingBucket: 4096,
     // Since 1.2: a cosignature's ciphertext, in base64 characters: a statement with a drawn signature, padded.
     cosignatureCiphertextChars: 262144,
+    // Since 1.2: a signer entry's `email`, in characters (RFC 5321's longest usable address). It makes an email signer.
+    signerEmail: 254,
+    // Since 1.2: an RFC 3161 TimeStampToken beside a cosignature, in base64 characters.
+    timestampTokenChars: 16_384,
   },
   // Since 1.2, an identity's key chain: its records, and each key's DER SPKI in base64.
   keyChain: {
@@ -103,19 +109,21 @@ export const BTPS_FIELD_LIMITS = {
   // Since 1.2: a template's or logo's https source, as long as a logo or website address.
   url: 2048,
   // Since 1.2, under 1.2.0: a signatory's name, title and visual signature, and an agreement
-  // signer's. A drawn signature is integer strokes on a fixed canvas, `width` by `height`.
-  signature: { text: 100, strokes: 32, strokePoints: 512, points: 2048, width: 1000, height: 300 },
+  // signer's, its entry's `name` and its own `name` included: `text`, room for a long legal name. A drawn signature is integer strokes on a fixed canvas, `width` by `height`.
+  signature: { text: 200, strokes: 32, strokePoints: 512, points: 2048, width: 1000, height: 300 },
   // Since 1.2, under 1.2.0: the name of who a document is for.
   recipientName: 200,
-  // Since 1.2, under 1.2.0: a document's BoundView, its signed canvas. Sizes in bytes.
+  // Since 1.2, under 1.2.0: a document's BoundView, its signed canvas. Sizes in bytes. `pageHeight` is the whole
+  // canvas, every page of it (`breaks` cut it into pages), and `position` bounds every coordinate and size on it.
+  // Room for a long invoice: about 5,000 text elements over about 30 A4 pages.
   boundView: {
-    json: 384 * 1024,
+    json: 1.5 * 1024 * 1024,
     pageWidth: 2000,
-    pageHeight: 20000,
+    pageHeight: 40000,
     breaks: 100,
-    elements: 2000,
-    textElements: 1000,
-    position: 20000,
+    elements: 10000,
+    textElements: 5000,
+    position: 40000,
     label: 500,
     path: 20000,
     paths: 100000,

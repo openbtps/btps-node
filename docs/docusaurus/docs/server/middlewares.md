@@ -74,7 +74,7 @@ flowchart TD
   E --> F[Verify Signature]
   F --> G[after:signatureVerification]
   G --> F2{Signature valid?}
-  F2 -- no --> X3[A signature error, e.g. BTP_ERROR_SIG_VERIFICATION, or since 1.2 a cosignature that does not hold, or a key its chain retired or revoked]
+  F2 -- no --> X3[A signature error, e.g. BTP_ERROR_SIG_VERIFICATION, or since 1.2 a cosignature that does not hold, a cosignature's timestamp missing or invalid, or a key its chain retired or revoked]
   F2 -- yes --> W{issuedAt within 300 seconds?}
   W -- no --> X4[BTP_ERROR_ARTIFACT_TIME_WINDOW]
   W -- yes --> H[before:trustVerification]
@@ -94,7 +94,7 @@ A middleware that sends a response itself stops processing at that point. If you
 
 The server also limits how many requests one connection may have in progress (`maxInFlightPerConnection`, 32 by default): at the limit it stops reading from that connection until one finishes. Since 1.2, it ends a connection after 10 lines in a row it cannot read, and `maxArtifactsInFlight` limits how many artifacts the whole server reads at once, over every connection (2 by default): the rest wait unread, up to `maxArtifactsWaiting` (100 by default), and the next is answered `BTP_ERROR_TEMPORARILY_UNAVAILABLE` (503). An artifact with a place that arrives slower than 64 KB a second once its 30 seconds of grace are spent is answered `BTP_ERROR_SOCKET_TIMEOUT` (408), and its place freed. The protocol fixes both, the same at every server ([Fixed by the protocol](../protocol/specifications/limits.md#fixed-by-the-protocol)).
 
-Since 1.2, the signature step checks each arriving key against its identity's key chain (`BTP_ERROR_KEY_RETIRED`, `BTP_ERROR_KEY_REVOKED`). Since 1.2, it also checks every cosignature a `BTPS_EVENT` carries, an agreement's signed statements, without decrypting (`BTP_ERROR_SIG_VERIFICATION`, see [Cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures)). The trust step checks trust permissions: a grant (`BTP_ERROR_PERMISSION_REQUIRED`), a send's document type (`BTP_ERROR_PERMISSION`, `BTP_ERROR_DOCUMENT_TYPE_MISMATCH`) and the details a refresh names (`BTP_ERROR_DETAILS_NOT_HELD`). The checks that need your platform's own records are middleware you add (see below).
+Since 1.2, the signature step checks each arriving key against its identity's key chain (`BTP_ERROR_KEY_RETIRED`, `BTP_ERROR_KEY_REVOKED`). Since 1.2, it also checks every cosignature a `BTPS_EVENT` carries, an agreement's signed statements, without decrypting (`BTP_ERROR_SIG_VERIFICATION`, see [Cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures)), and then the RFC 3161 timestamp token beside each one (`BTP_ERROR_COSIGNATURE_TIMESTAMP`, see [Timestamps](../protocol/specifications/transporter-artifact.md#timestamps)). The trust step checks trust permissions: a grant (`BTP_ERROR_PERMISSION_REQUIRED`), a send's document type (`BTP_ERROR_PERMISSION`, `BTP_ERROR_DOCUMENT_TYPE_MISMATCH`) and the details a refresh names (`BTP_ERROR_DETAILS_NOT_HELD`). Since 1.2 it also takes a renewal, a trust request whose `renews` names the `requestId` of a trust held as active, and from then on `req.data.renewsActiveTrust` is `true` for the `onArtifact` middleware ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The checks that need your platform's own records are middleware you add (see below).
 
 ## Middleware Types & Structure
 
@@ -246,7 +246,7 @@ Two things in the request context change with the option. `req.rawPacket` holds 
 
 ## Queuing in Middleware
 
-Middleware can hand an artifact to your own queue for async processing. A `before onArtifact` middleware counts as taking the artifact, so the server answers success once it returns:
+Middleware can hand an artifact to your own queue for async processing. A `before onArtifact` middleware counts as taking the artifact, so the server answers success once it returns. Queue what the server found with it too: since 1.2, `req.data.renewsActiveTrust` marks a trust request that renews a trust you hold as active, which your platform records as a new pending request ([A renewal](../getting-started/server/eventHandlers.md#a-renewal)):
 
 ```js
 import { enqueueArtifact } from './queue';
@@ -257,8 +257,9 @@ export default function createMiddleware() {
       phase: 'before',
       step: 'onArtifact',
       handler: async (req) => {
+        const { artifact, renewsActiveTrust } = req.data;
         // Throw if the queue is unavailable: the sender is told to send again
-        await enqueueArtifact(req.data.artifact);
+        await enqueueArtifact(artifact, { renewsActiveTrust: renewsActiveTrust === true });
       },
     },
   ];
@@ -269,7 +270,7 @@ export default function createMiddleware() {
 
 Each handler receives:
 
-- `req`: Request context (`data.artifact`, `remoteAddress`, `getIdentity()`, `isValid`, `isTrusted`, `error`, `rawPacket`, and since 1.2 `lineBytes`, the line's bytes on the wire; see [Reading a large document](#reading-a-large-document) for how `documentsOnDisk` changes `data.artifact.document` and `rawPacket`)
+- `req`: Request context (`data.artifact`, since 1.2 `data.renewsActiveTrust` on a renewal from `before onArtifact` on, `remoteAddress`, `getIdentity()`, `isValid`, `isTrusted`, `error`, `rawPacket`, and since 1.2 `lineBytes`, the line's bytes on the wire; see [Reading a large document](#reading-a-large-document) for how `documentsOnDisk` changes `data.artifact.document` and `rawPacket`)
 - `res`: Response context (`sendError`, `sendRes`)
 - `next`: Optional to call: the server continues once the handler returns, unless it answered
 - `context`: (Optional) Additional context (dependencies, config, server instance)

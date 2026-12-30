@@ -281,6 +281,7 @@ const config: Config = {
     } satisfies Preset.ThemeConfig,
 
   // Mermaid plugin configuration
+  clientModules: ['./src/clientModules/d3Transition.ts'],
   themes: [
     '@docusaurus/theme-mermaid',
     // Search built into the site at build time and run in the browser: no outside service, nothing sent anywhere.

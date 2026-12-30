@@ -28,6 +28,7 @@ import {
 import {
   BtpAgreementEventSchema,
   BtpCosignatureSchema,
+  BtpCosignatureTimestampSchema,
   BtpLifecycleEventSchema,
   sha256Hex,
 } from '../btpsDocsSchema.js';
@@ -100,11 +101,17 @@ export const BtpTransporterArtifactBaseSchema = z.object({
   entityType: z.enum(ENTITY_TYPES).optional(),
   given: namesFrom(DETAIL_PERMISSIONS).optional(),
   change: z.literal(true).optional(),
+  renews: z.string().min(1).max(BTPS_FIELD_LIMITS.trustRequest.renews).optional(),
   granted: namesFrom(PERMISSION_NAMES).optional(),
   documentType: z.enum(DOCUMENT_TYPES).optional(),
   details: namesFrom(DETAIL_PERMISSIONS, 1).optional(),
   // Since 1.2: parties' signed statements, outside the encrypted document (core/trust/cosignatures.ts).
   cosignatures: boundedArray(BtpCosignatureSchema, BTPS_FIELD_LIMITS.agreement.signers).optional(),
+  // Since 1.2: an RFC 3161 token beside each cosignature, by its SHA-256 (core/trust/timestamps.ts).
+  timestamps: boundedArray(
+    BtpCosignatureTimestampSchema,
+    BTPS_FIELD_LIMITS.agreement.signers,
+  ).optional(),
 });
 
 type TransporterEnvelope = z.infer<typeof BtpTransporterArtifactBaseSchema>;
@@ -165,6 +172,10 @@ function permissionEnvelopeProblems(data: TransporterEnvelope): [string, string]
       'permissions',
       'a 1.2.0 TRUST_REQ asks for permissions; a request for everything is a 1.1.0 one',
     ]);
+  }
+
+  if (data.renews !== undefined && data.change) {
+    problems.push(['renews', 'a change renews nothing: renews is only on a new request']);
   }
 
   const { entityType } = data;
@@ -259,6 +270,18 @@ export const BtpTransporterArtifactSchema = BtpTransporterArtifactBaseSchema.sup
               : undefined;
       if (problem)
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ['cosignatures'] });
+    }
+    // Since 1.2: timestamps ride only beside cosignatures, in a 1.2.0 artifact. That each cosignature has its own
+    // token, and that every token holds, is checked on receipt (cosignatureTimestampsProblem), refused with
+    // BTP_ERROR_COSIGNATURE_TIMESTAMP.
+    if (data.timestamps !== undefined) {
+      const problem = isVersionBelow(data.version, '1.2.0')
+        ? 'timestamps are only in a 1.2.0 artifact'
+        : data.cosignatures === undefined
+          ? 'timestamps are only beside cosignatures'
+          : undefined;
+      if (problem)
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ['timestamps'] });
     }
     for (const [path, message] of permissionEnvelopeProblems(data)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
