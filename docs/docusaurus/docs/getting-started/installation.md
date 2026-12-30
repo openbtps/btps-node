@@ -138,6 +138,8 @@ const trustRequest = {
   selector: 'btps1', // the selector your own key is published under
   document,
 };
+// Keep your own record of this trust, pending, with requestId: document.id. Since 1.2 every
+// trust record keeps the id of the request it came from (see Trust Record).
 
 // Sign the artifact before sending; signEncrypt fills in id and issuedAt
 const { payload: signedArtifact, error } = await signEncrypt(

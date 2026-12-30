@@ -11,24 +11,14 @@ Once you've implemented your custom storage backend, you need to integrate it wi
 
 ## Understanding BtpsServer Constructor
 
-The `BtpsServer` constructor accepts a `BtpsServerOptions` object that includes your custom trust store:
+The `BtpsServer` constructor accepts a `BtpsServerOptions` object that includes your custom trust store. Every option is listed in [BtpsServerOptions](../../sdk/typesAndInterfaces.md#btpsserveroptions); the two this guide is about are:
 
 ```typescript
-interface BtpsServerOptions {
-  serverIdentity: {
-    identity: string;
-    publicKey: string;
-    privateKey: string;
-    selector: string; // since 1.2, required
-  };
-  trustStore: AbstractTrustStore<BTPTrustRecord>;
-  identityStore?: AbstractIdentityStore<BTPIdentityRecord>;
-  port?: number;
-  onError?: (err: BTPErrorException) => void;
-  options?: TlsOptions;
-  connectionTimeoutMs?: number;
-  middlewarePath?: string;
-}
+const server = new BtpsServer({
+  // ...serverIdentity, tlsOptions and the rest of BtpsServerOptions
+  trustStore, // AbstractTrustStore<BTPTrustRecord>, required
+  identityStore, // AbstractIdentityStore<BTPIdentityRecord>, optional
+});
 ```
 
 The `trustStore` parameter is **required** and must implement the `AbstractTrustStore` interface. The `identityStore` parameter is **optional** and must implement the `AbstractIdentityStore` interface.

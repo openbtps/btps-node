@@ -32,6 +32,7 @@ const LIMITS = {
     message: 5000,
     logoUrl: 2048,
     websiteUrl: 2048,
+    renews: 100,
   },
   trustResponse: { id: 100, decidedBy: 254, message: 5000 },
   event: { message: 5000, reason: 64 },
@@ -4935,5 +4936,107 @@ export function keyRotationSigners() {
         'BTP_ERROR_KEY_REVOKED',
       ),
     ],
+  };
+}
+
+/**
+ * BTPS 1.2: a trust request that renews the trust its sender ended (`renews`):
+ * its envelopes, and requests against the receiver's record.
+ */
+export function trustRenewal() {
+  const REQUEST_ID = '0d4f6a2e-8b1c-4e7a-9f3d-2c5b7a9e1f04';
+  const DECIDED_AT = '2026-01-15T11:00:00.000Z';
+  const envelope = (name, artifact, expect, why) => ({ name, artifact, expect, ...(why && { why }) });
+  // A request that renews the trust its sender ended, by that trust's request id.
+  const renewal = (id, more = {}) =>
+    transporter('TRUST_REQ', id, {
+      permissions: [ask('send:invoice')],
+      entityType: 'organisation',
+      renews: REQUEST_ID,
+      ...more,
+    });
+  const envelopes = [
+    envelope('a-renewal', renewal('1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e800'), 'accept'),
+    envelope(
+      'a-renewal-at-its-limit',
+      renewal('1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e801', { renews: 'r'.repeat(LIMITS.trustRequest.renews) }),
+      'accept',
+    ),
+    envelope(
+      'a-renewal-over-its-limit',
+      renewal('1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e802', { renews: 'r'.repeat(LIMITS.trustRequest.renews + 1) }),
+      'refuse',
+      `renews is at most ${LIMITS.trustRequest.renews} characters`,
+    ),
+    envelope(
+      'a-renewal-in-a-1.1.0-artifact',
+      transporter('TRUST_REQ', '1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e803', { version: V11, renews: REQUEST_ID }),
+      'refuse',
+      'renews is only in a 1.2.0 artifact',
+    ),
+    envelope(
+      'a-change-that-renews',
+      renewal('1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e804', { change: true }),
+      'refuse',
+      'a change renews nothing',
+    ),
+    envelope(
+      'renews-on-a-trust-answer',
+      back(transporter('TRUST_RES', '1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e805', { renews: REQUEST_ID })),
+      'refuse',
+      'renews is only on a TRUST_REQ',
+    ),
+  ];
+
+  // A trust request against the receiver's record: `request` is its envelope's `change` and `renews`.
+  const asking = (name, record, request, expect, why) => ({
+    name,
+    record,
+    request,
+    expect,
+    ...(why && { why }),
+  });
+  const active = (more = {}) => ({ status: 'accepted', decidedAt: DECIDED_AT, requestId: REQUEST_ID, ...more });
+  const requests = [
+    asking('bare-on-an-active-trust', active(), {}, 'BTP_ERROR_TRUST_ALREADY_ACTIVE', 'a bare request on an active trust stays refused'),
+    asking('renewing-the-active-trust', active(), { renews: REQUEST_ID }, 'accept'),
+    asking(
+      'renewing-another-request',
+      active(),
+      { renews: 'req-other' },
+      'BTP_ERROR_TRUST_NOT_ALLOWED',
+      'renews names a request the record does not keep',
+    ),
+    asking(
+      'renewing-again-once-pending',
+      { status: 'pending', decidedAt: '', requestId: 'req-new' },
+      { renews: REQUEST_ID },
+      'BTP_ERROR_TRUST_NOT_ALLOWED',
+      'the renewal was taken: the record is pending under the new request, so it works once',
+    ),
+    asking(
+      'renewing-a-record-without-requestId',
+      active({ requestId: undefined }),
+      { renews: REQUEST_ID },
+      'BTP_ERROR_TRUST_NOT_ALLOWED',
+      'a record made before requestId existed cannot be renewed: TRUST_END or expiry only',
+    ),
+    asking(
+      'renewing-before-the-retry-date',
+      active({ retryAfterDate: '2999-01-01T00:00:00.000Z' }),
+      { renews: REQUEST_ID },
+      'BTP_ERROR_TRUST_NOT_ALLOWED',
+      'retryAfterDate still holds',
+    ),
+    asking('renewing-with-no-trust', null, { renews: REQUEST_ID }, 'BTP_ERROR_TRUST_NOT_ALLOWED', 'there is no trust to renew'),
+    asking('first-request', null, {}, 'accept'),
+    asking('after-an-end', active({ status: 'revoked' }), {}, 'accept'),
+  ];
+
+  return {
+    description:
+      "BTPS 1.2: a trust request that renews the trust its sender ended on its own side, naming that trust's request id (`renews`, a TRUST_REQ envelope field, 1.2.0 only, so the request carries permissions; never with `change`; at most 100 characters). `envelopes` are transporter artifacts as a server reads them on arrival. `requests` are trust requests against the receiver's `record` (null: none; a record without `requestId` is one made before it existed), `request` being the envelope's `change` and `renews`: a bare request on an active trust stays refused (`BTP_ERROR_TRUST_ALREADY_ACTIVE`); one with `renews` is taken only while the record is active and keeps that `requestId` (so once: the provider records it pending under the new request's id), and a blocked record or a future `retryAfterDate` still refuse it; any other is refused (`BTP_ERROR_TRUST_NOT_ALLOWED`). `expect` is `accept` or the BTPS error code. An implementation accepts every `accept` case and refuses every `refuse` case.",
+    envelopes,
+    requests,
   };
 }

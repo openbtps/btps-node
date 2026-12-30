@@ -228,7 +228,7 @@ interface BTPClientResponse {
 // Since 1.2: a trust request sent as its 1.1 receiver allows
 type BTPShaped = {
   sentAs: string; // '1.1.0'
-  leftOut: ('permissions' | 'given' | 'entityType' | 'change' | 'own' | 'verification')[];
+  leftOut: ('permissions' | 'given' | 'entityType' | 'change' | 'renews' | 'own' | 'verification')[];
 };
 ```
 
@@ -368,6 +368,7 @@ type BtpsAgentCommandOptions = BTPCryptoOptions & {
   entityType?: BTPEntityType; // trust.request, trust.respond
   given?: BTPDetailPermission[]; // trust.request
   change?: true; // trust.request
+  renews?: string; // trust.request, since 1.2: the requestId of the trust the user ended
   granted?: BTPPermissionName[]; // trust.respond
   cosignatures?: BTPCosignature[]; // since 1.2: event.send only
 };
@@ -384,6 +385,7 @@ interface BTPSyncOf {
 - `syncOf`: Since 1.2, on `artifact.send` to the device's own address only, and refused elsewhere: this send is a sync, the user's own copy of the send it names. `syncOfArtifact(sentArtifact)` gives it. It is set on the envelope and stamps the artifact `1.2.0`. See [Sync](../protocol/specifications/transporter-artifact.md#sync)
 - `documentType`: Since 1.2, on `artifact.send` only, and refused elsewhere: the document's own `type`, for a send under a trust with permissions, whose receiver checks that `send:<documentType>` is granted. A value that is not the document's type is refused before anything is sent. It is set on the envelope and stamps the artifact `1.2.0`, so leave it out for any other send. See [Trust permissions](../protocol/specifications/transporter-artifact.md#a-sends-document-type)
 - `permissions`, `entityType`, `given`, `change`: Since 1.2, on `trust.request`: the permissions asked for, what owns the user's address, the details the user gives (their values go in the document: see [The values](../protocol/specifications/transporter-artifact.md#the-values-checked-when-opened)), and whether this changes an active trust. `entityType` is required with `permissions`. A request with `given` also needs `encryption`: details are never in the clear
+- `renews`: Since 1.2, on `trust.request` only: the `requestId` of the trust the user ended, asked for again, at most 100 characters and never with `change`. See [Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)
 - `granted`, `entityType`: Since 1.2, on `trust.respond`, when accepting: the names granted, and what owns the user's address. An answer granting a `detail:` name also needs `encryption`: details are never in the clear
 - `cosignatures`: Since 1.2, on `event.send` only, and refused elsewhere: the [cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) the event carries on its envelope, 1 to 20, as `cosign` makes them. Whatever the protocol allows: the device's own answer (signed with the device key, no `selector`, its statement's `artifactId` the event's `id`), or, when the device's user is the originator, the cosignatures it forwards. The receiving server checks them as it checks any sender's
 - Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that names a permission that is not the protocol's is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
@@ -681,14 +683,19 @@ Represents a processed artifact that has been parsed and validated.
 
 ```ts
 type ProcessedArtifact =
-  | { artifact: BTPTransporterArtifact; isAgentArtifact: false; boundView?: BTPBoundViewResult } // since 1.2
-  | { artifact: BTPAgentArtifact; isAgentArtifact: true; respondNow: boolean };
+  | {
+      type: 'transporter';
+      artifact: BTPTransporterArtifact;
+      boundView?: BTPBoundViewResult; // since 1.2
+      renewsActiveTrust?: true; // since 1.2 (BTPArrivalFacts)
+    }
+  | { type: 'agent'; artifact: BTPAgentArtifact; respondNow: boolean };
 ```
 
 **Variants:**
 
-- **Transporter Artifact**: Regular BTPS artifact with `isAgentArtifact: false`. Since 1.2, `boundView` is the [checked BoundView](#btpboundviewresult) of a document the server can read, once its signature and trust are checked
-- **Agent Artifact**: Agent-specific artifact with `isAgentArtifact: true` and `respondNow` flag
+- **Transporter Artifact**: Regular BTPS artifact, `type: 'transporter'`. Since 1.2, `boundView` is the [checked BoundView](#btpboundviewresult) of a document the server can read, once its signature and trust are checked, and `renewsActiveTrust` marks a trust request that renews a trust held as active ([`BTPArrivalFacts`](#btparrivalfacts))
+- **Agent Artifact**: Agent-specific artifact, `type: 'agent'`, with the `respondNow` flag
 
 ### BTPContext
 
@@ -1548,6 +1555,7 @@ interface BTPTrustRecord {
   retryAfterDate?: string;
   metadata?: Record<string, unknown>;
   permissions?: BTPTrustRecordPermissions; // since 1.2: written by the platform; without it, a 1.1 trust
+  requestId?: string; // since 1.2: the id of the trust request it came from; a provider MUST write it on every trust between two identities (a device's record has none)
 }
 
 // Since 1.2: written by the platform, never the BTPS server, which only reads them
@@ -1842,8 +1850,10 @@ interface BTPTransporterArtifact {
   entityType?: BTPEntityType; // TRUST_REQ with permissions, accepted TRUST_RES: 'person' | 'organisation'
   given?: BTPDetailPermission[]; // TRUST_REQ: the details the sender gives
   change?: true; // TRUST_REQ: a change to an active trust
+  renews?: string; // TRUST_REQ, since 1.2: the requestId of the trust its sender ended, asked for again
   granted?: BTPPermissionName[]; // accepted TRUST_RES: the names given
   documentType?: BTPDocumentType; // BTPS_DOC under a trust with permissions
+  details?: BTPDetailPermission[]; // since 1.2, DETAILS_CHANGED, DETAILS_REQ and DETAILS_RES only: the names it is about
   cosignatures?: BTPCosignature[]; // since 1.2, a 1.2.0 BTPS_EVENT only: signed statements, 1 to 20, checked on receipt
 }
 ```
@@ -1853,7 +1863,7 @@ interface BTPTransporterArtifact {
 Since 1.2. From `@btps/sdk/trust`, with the lists `DOCUMENT_TYPES`, `DETAIL_TYPES`, `ENTITY_TYPES`, `SEND_PERMISSIONS` and `DETAIL_PERMISSIONS`.
 
 ```ts
-type BTPDocumentType = 'invoice' | 'receipt' | 'payslip' | 'letter';
+type BTPDocumentType = 'invoice' | 'receipt' | 'payslip' | 'letter' | 'agreement';
 type BTPEntityType = 'person' | 'organisation';
 type BTPSendPermission = `send:${BTPDocumentType}`;
 type BTPDetailPermission =
@@ -2739,10 +2749,27 @@ type BTPDetailsNoteDoc = { message?: string | { format: 'text' | 'markdown'; con
 
 Since 1.2. What a `DETAILS_CHANGED` or `DETAILS_REQ` carries: no values, an optional note. Its names are on the envelope (`details`).
 
+### BTPArrivalFacts
+
+```ts
+interface BTPArrivalFacts {
+  renewsActiveTrust?: true;
+}
+```
+
+Since 1.2, from `@btps/sdk/server`. What the server found of a transporter artifact on arrival, beyond the artifact: the third argument of a Transporter handler (`onIncomingArtifact`), and fields of the `ProcessedArtifact` a `forwardTo` handler and onArtifact middleware get. `renewsActiveTrust` is set on a `TRUST_REQ` whose `renews` named the active trust the receiver holds, by its `requestId`: the requester ended that trust on its own side and asks again. The provider MUST record it as a new pending request under the new request's id and show it to be answered like any other ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)).
+
 ### BTPShapedField
 
 ```ts
-type BTPShapedField = 'permissions' | 'given' | 'entityType' | 'change' | 'own' | 'verification';
+type BTPShapedField =
+  | 'permissions'
+  | 'given'
+  | 'entityType'
+  | 'change'
+  | 'renews' // since 1.2
+  | 'own'
+  | 'verification';
 ```
 
 Since 1.2. What a trust request leaves out when its receiver's server speaks 1.1, as listed in `shaped` (`BTPShaped`).

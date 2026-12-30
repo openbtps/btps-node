@@ -35,13 +35,19 @@ The forwarded artifact has the following structure:
 ```typescript
 type ProcessedArtifact =
   | { artifact: BTPAgentArtifact; type: 'agent'; respondNow: boolean }
-  | { artifact: BTPTransporterArtifact; type: 'transporter'; boundView?: BTPBoundViewResult };
+  | {
+      artifact: BTPTransporterArtifact;
+      type: 'transporter';
+      boundView?: BTPBoundViewResult; // since 1.2
+      renewsActiveTrust?: true; // since 1.2 (BTPArrivalFacts)
+    };
 ```
 
 - **artifact**: The actual artifact data
 - **type**: Either 'agent' or 'transporter'
 - **respondNow**: Only present for agent artifacts, indicates if immediate response is required
 - **boundView**: Since 1.2, only on a transporter artifact whose document is readable and carries a BoundView: whether it may be shown (`{ show: true }`, or `{ show: false, problems }`)
+- **renewsActiveTrust**: Since 1.2, only on a `TRUST_REQ` the server took as a renewal of a trust you hold as active (its `renews` named that trust's `requestId`). Record it as a new pending request under its own `id`, as a Transporter handler does ([A renewal](./eventHandlers.md#a-renewal))
 
 A transporter artifact is answered as delivered only once your handler returns; if it throws, the sender is answered with an error, so it knows to send again.
 
@@ -84,20 +90,18 @@ server.forwardTo(async (processedArtifact) => {
 ### Step 2: Implement Forwarding Handler
 
 ```typescript
-// Handle processed artifacts
+// Handle processed artifacts. Errors are not caught here: a transporter artifact
+// whose handler throws is answered with an error, so its sender sends it again.
 async function handleProcessedArtifact(processedArtifact) {
   const { artifact, type } = processedArtifact;
 
-  try {
-    if (type === 'agent') {
-      // Handle agent artifacts
-      await handleAgentArtifact(artifact);
-    } else if (type === 'transporter') {
-      // Handle transporter artifacts
-      await handleTransporterArtifact(artifact);
-    }
-  } catch (error) {
-    console.error('Error handling processed artifact:', error);
+  if (type === 'agent') {
+    // Handle agent artifacts
+    await handleAgentArtifact(artifact);
+  } else if (type === 'transporter') {
+    // Handle transporter artifacts. Since 1.2, renewsActiveTrust marks a renewal:
+    // record it as a new pending request, over the active trust it renews.
+    await handleTransporterArtifact(artifact, processedArtifact.renewsActiveTrust === true);
   }
 }
 
@@ -113,8 +117,9 @@ async function handleAgentArtifact(artifact) {
 }
 
 // Handle transporter artifacts
-async function handleTransporterArtifact(artifact) {
+async function handleTransporterArtifact(artifact, renewsActiveTrust) {
   console.log('Processing transporter artifact:', artifact.id);
+  if (renewsActiveTrust) console.log('A trust request renewing an ended trust');
 
   // Forward to your processing system
   await forwardToProcessingSystem(artifact);
@@ -255,7 +260,7 @@ async function forwardToRabbitMQ(artifact) {
 ### Step 6: Handle Forwarding Errors
 
 ```typescript
-// Enhanced forwarding handler with error handling
+// Forwarding handler that logs a failure, then throws it again
 server.forwardTo(async (processedArtifact) => {
   try {
     await handleProcessedArtifact(processedArtifact);
@@ -265,8 +270,12 @@ server.forwardTo(async (processedArtifact) => {
     // Log error for monitoring
     await logForwardingError(processedArtifact, error);
 
-    // Optionally retry or send to dead letter queue
+    // Optionally keep a copy for a dead letter queue
     await handleForwardingFailure(processedArtifact, error);
+
+    // Throw it again: the sender is answered with an error and sends again.
+    // Swallowing it would answer the sender "delivered" for an artifact you did not keep.
+    throw error;
   }
 });
 
@@ -323,16 +332,17 @@ RETRY_ATTEMPTS=3
 ```typescript
 // Test forwarding with sample artifacts
 const testAgentArtifact = {
+  version: '1.1.0',
   id: 'msg_123',
-  type: 'BTPS_DOC',
-  from: 'alice$saas.com',
-  to: 'bob$client.com',
-  document: {
-    /* invoice data */
-  },
+  issuedAt: new Date().toISOString(),
+  action: 'inbox.fetch',
+  agentId: 'btps_ag_f1e29dbd-bebe-482a-b4ac-ba4508960b28',
+  to: 'alice$saas.com',
+  document: { limit: 10 },
   signature: {
     /* signature */
   },
+  encryption: null,
 };
 
 const testTransporterArtifact = {

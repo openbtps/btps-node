@@ -21,7 +21,7 @@ import { boundedArray, boundedRecord } from './bounded.js';
 import { BTPS_FIELD_LIMITS } from '../constants/limits.js';
 import { isVersionBelow } from '../constants/index.js';
 
-const { query, trustRecord, recordKeys } = BTPS_FIELD_LIMITS;
+const { query, trustRecord, recordKeys, trustRequest } = BTPS_FIELD_LIMITS;
 
 // Schema for BTPStatus
 export const BtpStatusSchema = z.object({
@@ -83,6 +83,8 @@ export const BtpTrustRecordSchema = z
     metadata: boundedRecord(z.unknown(), recordKeys).optional(),
     // Since 1.2: without it, a 1.1 trust.
     permissions: BtpTrustRecordPermissionsSchema.optional(),
+    // Since 1.2: the id of the trust request it came from, which a renewing request names.
+    requestId: z.string().min(1).max(trustRequest.id).optional(),
   })
   .refine((record) => record.status === 'pending' || record.decidedAt !== '', {
     message: 'only a pending trust has no decidedAt',

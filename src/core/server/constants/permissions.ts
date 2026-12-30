@@ -32,12 +32,18 @@ export const DETAIL_PERMISSIONS = DETAIL_TYPES.map((type) => `detail:${type}` as
 /** Since 1.2: details refresh: a notice that details changed, a request for some, and its answer. */
 export const DETAILS_ARTIFACT_TYPES = ['DETAILS_CHANGED', 'DETAILS_REQ', 'DETAILS_RES'] as const;
 
-/** Since 1.2: the envelope fields of trust permissions, and the artifact types each is on. */
+/**
+ * Since 1.2: the trust fields an envelope may carry, and the artifact types each may be on. It says where a field may
+ * appear, not what a sender is allowed to do: a field on another type, or in a 1.1.0 artifact, is refused, and any of
+ * them stamps the artifact 1.2.0. Whether a request is taken (a change, a renewal) is validateTrustRequest's to decide.
+ */
 export const PERMISSION_ENVELOPE_FIELDS = {
   permissions: ['TRUST_REQ'],
   entityType: ['TRUST_REQ', 'TRUST_RES'],
   given: ['TRUST_REQ'],
   change: ['TRUST_REQ'],
+  // Since 1.2: the request id of the ended trust a request renews.
+  renews: ['TRUST_REQ'],
   granted: ['TRUST_RES'],
   documentType: ['BTPS_DOC'],
   details: DETAILS_ARTIFACT_TYPES,

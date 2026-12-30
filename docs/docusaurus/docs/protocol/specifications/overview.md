@@ -223,6 +223,39 @@ A trust request with permissions, sent from Alice's phone through her provider: 
 }
 ```
 
+Since 1.2, a renewing trust request: Alice ended her trust with `pay$client.com` on her own side, and asks for it again by
+naming the `requestId` of the request that trust came from (`renews`). It always carries `permissions` (so it is a `1.2.0`
+artifact) and never `change`; its own `id` is a new request's id. See
+[Renewing a trust](./transporter-artifact.md#renewing-a-trust):
+
+```json btps=transporter
+{
+  "version": "1.2.0",
+  "issuedAt": "2026-12-30T09:15:00.000Z",
+  "id": "9e2d7c51-3a6b-4f80-b1c4-7d5e6f8a9b01",
+  "type": "TRUST_REQ",
+  "from": "alice$saas.com",
+  "to": "pay$client.com",
+  "permissions": [{ "name": "send:invoice", "required": true }],
+  "entityType": "person",
+  "renews": "4c1b2a40-1d7e-4f38-9a3a-5b6f2c7d8e90",
+  "document": "BASE64-OF-THE-ENCRYPTED-DOCUMENT",
+  "signature": {
+    "algorithmHash": "sha256",
+    "value": "BASE64-SIGNATURE",
+    "fingerprint": "BASE64-FINGERPRINT"
+  },
+  "encryption": {
+    "algorithm": "aes-256-gcm",
+    "encryptedKey": "BASE64-KEY",
+    "iv": "BASE64-IV",
+    "authTag": "BASE64-TAG",
+    "type": "standardEncrypt"
+  },
+  "selector": "btps1"
+}
+```
+
 **Artifacts Fields:**
 
 - `version`: `1.1.0` or `1.2.0`: the lowest version that can say what the artifact carries; a 1.2 server takes any `1.1.x` or `1.2.x`
@@ -235,7 +268,8 @@ A trust request with permissions, sent from Alice's phone through her provider: 
 - `signature`: Cryptographic signature for authenticity
 - `encryption`: Encryption details (null for unencrypted messages)
 - `delegation`: Artifacts that was delegated for agents
-- Since 1.2, on the envelope where they apply: `documentType`, `permissions`, `entityType`, `given`, `change`, `granted`, `details`, `syncOf` (see [Transporter Artifact](./transporter-artifact.md))
+- Since 1.2, on the envelope where they apply: `documentType`, `permissions`, `entityType`, `given`, `change`, `renews`, `granted`, `details`, `syncOf` (see [Transporter Artifact](./transporter-artifact.md))
+- `renews` (since 1.2, `TRUST_REQ` only): the `requestId` of the trust its sender ended, asked for again; taken once, only while the receiver's trust is active and keeps that id (see [Renewing a trust](./transporter-artifact.md#renewing-a-trust))
 
 ---
 

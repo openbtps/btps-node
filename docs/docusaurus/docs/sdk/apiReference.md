@@ -1474,7 +1474,7 @@ Each is a `readonly` array (or record) of the names a server and agent take.
 | `TRANSPORTER_ACTIONS`              | The transporter artifact types: `TRUST_REQ`, `TRUST_RES`, `BTPS_DOC`, `BTPS_EVENT` and, since 1.2, `DETAILS_CHANGED`, `DETAILS_REQ`, `DETAILS_RES`                                                                                                                              |
 | `CONTROL_ACTIONS`                  | `'QUIT'`, `'PING'`                                                                                                                                                                                                                                                              |
 | `DETAILS_ARTIFACT_TYPES`           | Since 1.2: `'DETAILS_CHANGED'`, `'DETAILS_REQ'`, `'DETAILS_RES'`. Also from `@btps/sdk/trust`                                                                                                                                                                                   |
-| `PERMISSION_ENVELOPE_FIELDS`       | Since 1.2: each envelope field of trust permissions and the artifact types it is on: `permissions`, `given`, `change` on `TRUST_REQ`; `granted` on `TRUST_RES`; `entityType` on both; `documentType` on `BTPS_DOC`; `details` on the details types. Also from `@btps/sdk/trust` |
+| `PERMISSION_ENVELOPE_FIELDS`       | Since 1.2: each trust field an envelope may carry and the artifact types it may be on: `permissions`, `given`, `change`, `renews` on `TRUST_REQ`; `granted` on `TRUST_RES`; `entityType` on both; `documentType` on `BTPS_DOC`; `details` on the details types. Where a field may appear, not what a sender may do: a field elsewhere, or in a `1.1.0` artifact, is refused, and any of them stamps `1.2.0`. Also from `@btps/sdk/trust` |
 | `IDENTITY_DETAIL`                  | Since 1.2: what `detailsOwed` counts as each kind's return: `person` → `'detail:dob'`, `organisation` → `'detail:registrationNumber'`. Not a protocol rule: either kind may give either. Also from `@btps/sdk/trust`                                                            |
 
 ---
@@ -1593,15 +1593,19 @@ const active = isTrustActive(trustRecord);
 ### validateTrustRequest
 
 ```ts
-validateTrustRequest(trust?: BTPTrustRecord): { isValid: boolean; error?: BTPErrorException }
+validateTrustRequest(
+  trust?: BTPTrustRecord,
+  request?: { change?: true; renews?: string },
+): { isValid: boolean; error?: BTPErrorException }
 ```
 
 **Description:**
-Validates whether a new trust request can be sent, considering current trust status, blocks, and retry timers.
+Validates whether a new trust request can be sent, considering current trust status, blocks, and retry timers. A bare request on an active trust is refused (`BTP_ERROR_TRUST_ALREADY_ACTIVE`). Since 1.2, a change (`change: true`) is taken on an active trust, one at a time. A renewal (`renews`) is taken only while the record is active and keeps that `requestId`, and is otherwise refused (`BTP_ERROR_TRUST_NOT_ALLOWED`); a blocked record and a future `retryAfterDate` refuse it too (see [Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)).
 
 **Arguments:**
 
-- `trust` (`BTPTrustRecord`, optional): The trust record to check.
+- `trust` (`BTPTrustRecord`, optional): The receiver's trust record to check.
+- `request` (`object`, optional): The request's envelope: `change` and `renews`, both since 1.2.
 
 **Returns:**
 
@@ -1611,7 +1615,7 @@ Validates whether a new trust request can be sent, considering current trust sta
 
 ```js
 import { validateTrustRequest } from '@btps/sdk/trust';
-const { isValid, error } = validateTrustRequest(trustRecord);
+const { isValid, error } = validateTrustRequest(trustRecord, artifact);
 ```
 
 ---
@@ -1734,12 +1738,12 @@ shapeTrustRequestFor11<T>(payload: T): { payload: T; shaped: BTPShaped }
 composeTrustRequestFor<T>(
   to: string,
   payload: T,
-  options?: { versionFallback?: boolean; btpMtsOptions?: ConnectionOptions }
-): Promise<{ payload: T; shaped?: BTPShaped } | { error: BTPErrorException }>
+  options?: { versionFallback?: boolean; btpMtsOptions?: Omit<ConnectionOptions, 'port' | 'host'> }
+): Promise<{ payload: T; shaped?: BTPShaped; error?: undefined } | { error: BTPErrorException }>
 ```
 
 **Description:**
-Since 1.2. `shapeTrustRequestFor11` returns a trust request as a 1.1 receiver allows: without `permissions`, `given`, `entityType` and `change`, and without `own` and `verification` in its document, restamped, with what it left out. `composeTrustRequestFor` asks the receiver's server its version (one `PING`) for a `TRUST_REQ` carrying permissions only, and shapes it for a 1.1 server, refuses it with `versionFallback: false`, or returns the error when the server cannot be asked. `signEncrypt` and `BtpsAgent` call it themselves; a platform that builds artifacts another way calls it before it signs. See [To a receiver whose server speaks 1.1](../protocol/specifications/transporter-artifact.md#trust-permissions).
+Since 1.2. `shapeTrustRequestFor11` returns a trust request as a 1.1 receiver allows: without `permissions`, `given`, `entityType`, `change` and `renews`, and without `own` and `verification` in its document, restamped, with what it left out: `shaped.leftOut` names each field it removed, so a renewal sent to a 1.1 receiver says `'renews'`, and that receiver refuses the request as already active. `composeTrustRequestFor` asks the receiver's server its version (one `PING`) for a `TRUST_REQ` carrying permissions only, and shapes it for a 1.1 server, refuses it with `versionFallback: false`, or returns the error when the server cannot be asked. `signEncrypt` and `BtpsAgent` call it themselves; a platform that builds artifacts another way calls it before it signs. See [To a receiver whose server speaks 1.1](../protocol/specifications/transporter-artifact.md#trust-permissions).
 
 ---
 
@@ -2378,7 +2382,7 @@ const BTP_ERROR_TRUST_REVOKED: BTPError;
 ```
 
 **Description:**
-Server-side-only error constant for a trust record with `status: 'revoked'`. This code never reaches the wire — a receiver reports `BTP_ERROR_TRUST_NOT_ALLOWED` to the sender instead, so revocation cannot be distinguished from a sender who was never trusted.
+Server-side-only error constant for a trust record with `status: 'revoked'`. This code never reaches the wire — a receiver reports `BTP_ERROR_TRUST_NOT_ALLOWED` to the sender instead, so revocation cannot be distinguished from a sender who was never trusted. Since 1.2, a device's own provider refuses with it too, server-side, a device's send on a trust its user revoked (`artifact.send`, or `event.send` when no trust is active either way); the device reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 
@@ -2444,7 +2448,7 @@ const BTP_ERROR_TRUST_ALREADY_ACTIVE: BTPError;
 ```
 
 **Description:**
-Error constant for already active trust records. Since 1.2, an active trust still takes a change (`change: true`) while none is pending; on the wire, every trust request refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
+Error constant for already active trust records: a trust request on a trust its receiver holds as active. Since 1.2, an active trust still takes a change (`change: true`) while none is pending, and a renewal naming its `requestId` once (`renews`); on the wire, every trust request refusal reads `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 

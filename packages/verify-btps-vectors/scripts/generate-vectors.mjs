@@ -42,6 +42,7 @@ import {
   sync,
   timeWindow,
   trustPermissions,
+  trustRenewal,
   versions,
   withKeyFacts,
 } from './protocol-vectors.mjs';
@@ -266,6 +267,7 @@ write('sync.vectors.json', sync());
 write('responses.vectors.json', responses());
 write('trust-permissions.vectors.json', trustPermissions());
 write('details.vectors.json', details());
+write('trust-renewal.vectors.json', trustRenewal());
 // The originator and the guarantor sign with the existing signing keys. The
 // wrap key is only encrypted to, so the other signer, a device and the
 // operator that delegates it get keys of their own, made here.

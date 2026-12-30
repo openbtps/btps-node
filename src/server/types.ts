@@ -240,12 +240,29 @@ type HasIdentity<P extends Phase, S extends Step> = S extends 'parsing'
   : true;
 
 // Utility type to add respondNow only for 'agent'. Since 1.2, a readable
-// document's BoundView comes checked: whether it may be shown.
+// document's BoundView comes checked: whether it may be shown; and a trust
+// request that renews a trust held as active says it is one (`renewsActiveTrust`).
 type WithRespondNow<K extends string, T> = K extends 'agent'
   ? { artifact: T; type: K; respondNow: boolean }
   : K extends 'transporter'
-    ? { artifact: T; type: K; boundView?: BTPBoundViewResult }
+    ? { artifact: T; type: K; boundView?: BTPBoundViewResult } & BTPArrivalFacts
     : { artifact: T; type: K };
+
+/**
+ * Since 1.2: what the server found of an artifact on arrival, beyond the
+ * artifact itself, for its Transporter handlers (their third argument) and
+ * `forwardTo`.
+ */
+export interface BTPArrivalFacts {
+  /**
+   * On a TRUST_REQ whose `renews` named the active trust this side holds, by its
+   * `requestId`: the requester ended that trust on its own side and asks again.
+   * The provider MUST record it as a new pending request under the new
+   * request's id, and show it to be answered like any other; a repeat naming
+   * the old id then no longer matches and is refused.
+   */
+  renewsActiveTrust?: true;
+}
 
 // Mapped type for strict correlation between 'type' and 'artifact'
 type ArtifactMap = {
