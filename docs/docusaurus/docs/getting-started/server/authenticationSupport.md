@@ -87,10 +87,12 @@ server.onIncomingArtifact('Agent', async (artifact, resCtx) => {
   }
 });
 
-server.onIncomingArtifact('Transporter', async (artifact, resCtx) => {
-  // Handle incoming artifacts from other BTPS parties
+server.onIncomingArtifact('Transporter', async (artifact, boundView, arrival) => {
+  // Handle incoming artifacts from other BTPS parties: the server answers the sender
+  // once this returns, so there is no resCtx here
   // Authentication is automatically validated by the server
-  // Process the artifact based on type (TRUST_REQ, TRUST_RES, BTPS_DOC)
+  // Process the artifact based on type (TRUST_REQ, TRUST_RES, BTPS_DOC). Since 1.2,
+  // arrival?.renewsActiveTrust marks a TRUST_REQ that renews a trust you hold as active
 });
 ```
 

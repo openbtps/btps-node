@@ -4,7 +4,14 @@ All notable changes to `@btps/sdk` and the BTPS protocol it implements. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.2.0-rc.3.8] — 2026-12-21 (beta, release candidate)
+## [1.2.0-rc.3.8] — 2026-12-30 (beta, release candidate)
+
+A requester that ends a trust on its own side can ask for it again. Before,
+its receiver's provider, never told of the end, still held the trust as active
+and refused every new request as already trusted, until the trust expired (up
+to a year). A request may now name the trust its sender ended (`renews`); it
+is taken once, as a new pending request. A bare request on an active trust is
+still refused.
 
 A long invoice keeps its BoundView. Its limits are raised so that a document
 of several hundred lines fits: 5,000 text elements over about 30 A4 pages,
@@ -12,9 +19,81 @@ where 1,000 stopped a typical design at 50 to 150 lines. The receiver's
 checks are made faster to match, with the same results, and the key facts
 check gets a work budget, as the contrast check has. `BTPS_FIELD_LIMITS`
 can now be imported, so a platform checks against the protocol's own
-numbers. Everything else is as in rc.3.7 below.
+numbers. Everything else is as in rc.3.7 below; `@btps/boundview` is released in step
+and now needs this SDK.
+
+### Decided
+
+- A bare trust request on an active trust stays refused
+  (`BTP_ERROR_TRUST_ALREADY_ACTIVE`): that refusal is the shield against
+  repeated asking. Only a request naming the ended trust's request id
+  (`renews`) gets through, once. (Founder, 2026-12-21.)
+- A trust record keeps the id of the request it came from (`requestId`). A
+  provider MUST write it on every trust it records from this release on; a
+  record made before has none and cannot be renewed: that pair recovers when
+  the trust expires. (Founder, 2026-12-21.)
+- The SDK server never writes a trust record: the provider records a renewal
+  as pending in its handler. (Founder, 2026-11-07.)
+- The release is 1.2.0-rc.3.8. (Founder, 2026-12-21.)
+
+### Added
+
+- **`renews`, a request that asks again for the trust its sender ended.** A
+  new `TRUST_REQ` envelope field, 1.2.0 only (so the request carries
+  permissions), never with `change`, at most 100 characters
+  (`BTPS_FIELD_LIMITS.trustRequest.renews`): the `requestId` of the ended
+  trust. `validateTrustRequest` takes it only while the receiver's record is
+  active and keeps that same `requestId`, and all the other limits hold
+  (blocked, `retryAfterDate`); otherwise it is refused,
+  `BTP_ERROR_TRUST_NOT_ALLOWED`. A record without `requestId` cannot be
+  renewed. The provider records a taken renewal as a new pending request under
+  the new request's id, so a repeat naming the old id no longer matches: it
+  works once per trust. A device sets it with `trust.request`'s
+  `options.renews`; to a 1.1 receiver it is left out with the other permission
+  fields (`shaped.leftOut`), and that receiver refuses the request as already
+  trusted.
+- **`renewsActiveTrust`.** A renewal that was taken reaches the Transporter
+  handlers flagged as one: a third handler argument, `BTPArrivalFacts`
+  (`{ renewsActiveTrust?: true }`), and the same field on what `forwardTo` and
+  onArtifact middleware get.
+- **`BTPTrustRecord.requestId`**, optional: the id of the trust request the
+  trust came from (`BtpTrustRecordSchema` takes it).
+- **Golden vectors**: `test/vectors/trust-renewal.vectors.json`, renewing
+  envelopes to accept and refuse, and requests, bare and renewing, against the
+  receiver's record.
+
+- **A work budget for the key facts check** (`KEY_FACTS_WORK_LIMIT`,
+  500,000, from `@btps/sdk/server` and `@btps/sdk/boundview`, beside
+  `CONTRAST_WORK_LIMIT`). The check counts its work: each key fact written
+  in each format its kind is drawn in, and each character a text that writes
+  it shows. A BoundView that would need more fails the check with
+  `{ check: 'keyFacts', message: 'it is too complex to check its key facts' }`:
+  it is not shown, and the document is accepted, as for any BoundView that
+  fails a check. A crafted BoundView, a money format of its own for each of
+  5,000 texts over a document of 10,000 lines (20,000 key facts), cost a
+  receiver 57 s at rc.3.7's caps (100,000,000 steps at the new ones); it now
+  stops at the budget, in about 0.5 s on the bench. The long invoice above
+  needs about 42,000, under a tenth of it. Under the budget every result is
+  as before.
+
+- **`BTPS_FIELD_LIMITS` from `@btps/sdk` and `@btps/sdk/boundview`.** The
+  protocol's field limits, read-only (`as const`), the same object from
+  both, so a platform checks a document or a BoundView against the numbers
+  a receiver uses instead of copying them. `@btps/sdk/boundview` stays safe
+  for a browser or a web worker: the limits are plain numbers and bring no
+  server code with them. (`@btps/sdk/server` has exported them all along.)
+- `bench/boundView.bench.ts`: what a receiver spends on a long invoice's
+  BoundView, at rc.3.7's caps and at rc.3.8's, and on one crafted to cost.
 
 ### Changed
+
+- **A device's own provider does not send on an ended trust.** `BtpsServer`
+  refuses a device's `artifact.send` of a document when the user's own record
+  of that trust is revoked, and its `event.send` when the user's records hold
+  no trust active either way and one revoked (`BTP_ERROR_TRUST_REVOKED`),
+  whatever the other side still holds.
+- The nest example's trust record keeps every status, `retryAfterDate`,
+  `requestId` and `permissions`.
 
 - **BoundView limits for long documents** (`BTPS_FIELD_LIMITS.boundView`,
   under 1.2.0): `textElements` 1,000 → 5,000, `elements` 2,000 → 10,000,
@@ -46,30 +125,6 @@ numbers. Everything else is as in rc.3.7 below.
   elements, 5 pages) 1,565 → 116 ms; at the new caps (967 lines, 4,996 text
   elements, 6,496 elements, 25 pages, 1.1 MiB) 24,066 → 539 ms.
 
-### Added
-
-- **A work budget for the key facts check** (`KEY_FACTS_WORK_LIMIT`,
-  500,000, from `@btps/sdk/server` and `@btps/sdk/boundview`, beside
-  `CONTRAST_WORK_LIMIT`). The check counts its work: each key fact written
-  in each format its kind is drawn in, and each character a text that writes
-  it shows. A BoundView that would need more fails the check with
-  `{ check: 'keyFacts', message: 'it is too complex to check its key facts' }`:
-  it is not shown, and the document is accepted, as for any BoundView that
-  fails a check. A crafted BoundView, a money format of its own for each of
-  5,000 texts over a document of 10,000 lines (20,000 key facts), cost a
-  receiver 57 s at rc.3.7's caps (100,000,000 steps at the new ones); it now
-  stops at the budget, in about 0.5 s on the bench. The long invoice above
-  needs about 42,000, under a tenth of it. Under the budget every result is
-  as before.
-
-- **`BTPS_FIELD_LIMITS` from `@btps/sdk` and `@btps/sdk/boundview`.** The
-  protocol's field limits, read-only (`as const`), the same object from
-  both, so a platform checks a document or a BoundView against the numbers
-  a receiver uses instead of copying them. `@btps/sdk/boundview` stays safe
-  for a browser or a web worker: the limits are plain numbers and bring no
-  server code with them. (`@btps/sdk/server` has exported them all along.)
-- `bench/boundView.bench.ts`: what a receiver spends on a long invoice's
-  BoundView, at rc.3.7's caps and at rc.3.8's, and on one crafted to cost.
 
 ## [1.2.0-rc.3.7] — 2026-11-30 (beta, release candidate)
 

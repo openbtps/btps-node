@@ -90,7 +90,7 @@ server.forwardTo(handler);
 
 Forwards all verified artifacts to a custom handler function.
 
-- **handler**: `(msg: ProcessedArtifact) => Promise<void>` – Handler for incoming artifacts ([ProcessedArtifact](./typesAndInterfaces.md#processedartifact)). Since 1.2, a transporter artifact's `msg.boundView` is its document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), when the server can read the document
+- **handler**: `(msg: ProcessedArtifact) => Promise<void>` – Handler for incoming artifacts ([ProcessedArtifact](./typesAndInterfaces.md#processedartifact)). Since 1.2, a transporter artifact's `msg.boundView` is its document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), when the server can read the document, and `msg.renewsActiveTrust` is `true` on a trust request that renews a trust you hold as active ([BTPArrivalFacts](./typesAndInterfaces.md#btparrivalfacts))
 
 **Example:**
 
@@ -98,6 +98,9 @@ Forwards all verified artifacts to a custom handler function.
 server.forwardTo(async (msg) => {
   if (msg.type === 'agent') {
     console.log('Agent artifact:', msg.artifact.agentId, 'respondNow:', msg.respondNow);
+  } else if (msg.renewsActiveTrust) {
+    // Since 1.2: a renewal. Record it as a new pending request under its own id.
+    console.log('Trust request renewing an ended trust:', msg.artifact.from);
   } else {
     console.log('Transporter artifact:', msg.artifact.from);
   }
@@ -115,7 +118,7 @@ Registers a handler for specific types of incoming artifacts.
 - **type**: `'Agent' | 'Transporter'` – Type of artifact to handle
 - **handler**: Function to handle the artifact
   - For Agent: `(artifact: BTPAgentArtifact & { respondNow: boolean }, resCtx: ArtifactResCtx) => void`
-  - For Transporter: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult) => void | Promise<void>`. Since 1.2, `boundView` is the document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), checked once the signature and trust are, for a document the server can read; absent when there is none
+  - For Transporter: `(artifact: BTPTransporterArtifact, boundView?: BTPBoundViewResult, arrival?: BTPArrivalFacts) => void | Promise<void>`. Since 1.2, `boundView` is the document's [checked BoundView](./typesAndInterfaces.md#btpboundviewresult), checked once the signature and trust are, for a document the server can read; absent when there is none. Since 1.2, `arrival` ([`BTPArrivalFacts`](./typesAndInterfaces.md#btparrivalfacts)) says what else the server found: `renewsActiveTrust: true` on a trust request that renews a trust you hold as active, which you record as a new pending request under its own id ([Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)). The same flag is on the `ProcessedArtifact` a `forwardTo` handler and onArtifact middleware get
 
 The server answers a transporter artifact with success only after every Transporter handler has returned, so a handler should return once the artifact is safely stored or queued. If a handler throws, the sender gets an error instead and can send again.
 
@@ -136,8 +139,10 @@ server.onIncomingArtifact('Agent', (artifact, resCtx) => {
 });
 
 // Handle transporter artifacts
-server.onIncomingArtifact('Transporter', (artifact) => {
+server.onIncomingArtifact('Transporter', (artifact, boundView, arrival) => {
   console.log('Transporter message from:', artifact.from);
+  // Since 1.2: a trust request that renews a trust you hold as active
+  if (arrival?.renewsActiveTrust) console.log('A renewal: record it as a new pending request');
 });
 ```
 
@@ -864,7 +869,7 @@ const auth = new BtpsAuthentication({
 await auth.createAgent(options, decryptBy);
 ```
 
-Creates an agent and associated trust record.
+Creates an agent and associated trust record. A device's record comes from no trust request, so it has no `requestId`, and it is never renewed with `renews`.
 
 - **options**: [CreateAgentOptions](./typesAndInterfaces.md#createagentoptions) – Agent creation options
 - **decryptBy**: `string` – The identity the device's documents are encrypted to, returned to the device as `decryptBy`

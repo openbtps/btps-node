@@ -112,7 +112,8 @@ export class MongoTrustStore extends AbstractTrustStore<BTPTrustRecord> {
 
   async create(record: Omit<BTPTrustRecord, 'id'>, computedId?: string): Promise<BTPTrustRecord> {
     // Use computedId as the record id (don't generate your own)
-    // Insert the record with the computedId
+    // Insert the record with the computedId, every field kept: since 1.2 that includes
+    // requestId, which a renewal is matched by, and permissions
     // use computeTrustId from '@btps/sdk/trust'
     // Return the created record
   }
@@ -337,7 +338,7 @@ const server = new BtpsServer({
 });
 
 // Handle incoming artifacts
-server.onIncomingArtifact('Transporter', async (artifact) => {
+server.onIncomingArtifact('Transporter', async (artifact, boundView, arrival) => {
   try {
     // Store in inbox using your artifact storage implementation
     await artifactStorage.addToInbox({
@@ -350,12 +351,17 @@ server.onIncomingArtifact('Transporter', async (artifact) => {
       metadata: {
         receivedAt: new Date().toISOString(),
         source: 'btps_server',
+        // Since 1.2: a trust request renewing a trust you hold as active
+        renewsActiveTrust: arrival?.renewsActiveTrust === true,
       },
     });
 
     console.log(`✅ Artifact stored in inbox: ${artifact.id}`);
   } catch (error) {
     console.error('❌ Failed to store artifact:', error);
+    // Throw it again: the sender is answered with an error and sends again. Swallowing it
+    // would answer the sender "delivered" for an artifact you did not store.
+    throw error;
   }
 });
 
@@ -423,7 +429,8 @@ export class PostgresTrustStore extends AbstractTrustStore<BTPTrustRecord> {
 
   async create(record: Omit<BTPTrustRecord, 'id'>, computedId?: string): Promise<BTPTrustRecord> {
     // Use computedId as the record id (don't generate your own)
-    // Insert the record with the computedId
+    // Insert the record with the computedId, every field kept: since 1.2 that includes
+    // requestId, which a renewal is matched by, and permissions
     // use computeTrustId from '@btps/sdk/trust'
     // Return the created record
   }

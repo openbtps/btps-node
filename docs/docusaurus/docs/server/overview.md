@@ -85,8 +85,9 @@ const server = new BtpsServer({
   tlsOptions: { cert, key }, // required: BTPS runs only over TLS
 });
 
-server.onIncomingArtifact('Transporter', async (artifact, boundView) => {
+server.onIncomingArtifact('Transporter', async (artifact, boundView, arrival) => {
   // store it; the sender is answered once this returns
+  // since 1.2, arrival?.renewsActiveTrust marks a trust request renewing a trust you hold as active
 });
 await server.start();
 ```

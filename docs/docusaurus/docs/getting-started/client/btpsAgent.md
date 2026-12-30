@@ -119,7 +119,7 @@ const trustResponse = await agent.command('trust.respond', 'sender$domain.com', 
 });
 ```
 
-The user's provider keeps a record of each trust. `trust.fetch`, `trust.update` and `trust.delete` read and change those records there; nothing is sent to the other side. A revoke or block takes effect on the other side's next artifact, which is refused.
+The user's provider keeps a record of each trust. `trust.fetch`, `trust.update` and `trust.delete` read and change those records there; nothing is sent to the other side. A revoke or block takes effect on the other side's next artifact, which is refused. Since 1.2, revoking a trust you asked for also stops your own sends on it at your provider, and the other side still holds it as active: to ask for it again, send a `trust.request` with `options.renews`, the record's `requestId` ([Renewing a trust you ended](../../client/btpsAgent/commands.md#renewing-a-trust-you-ended)).
 
 ```typescript
 // List the user's trust requests: each entry is the signed TRUST_REQ, with the
@@ -342,7 +342,7 @@ class DraftManager {
 
 ```typescript
 import { randomUUID } from 'crypto';
-import type { BTPTrustReqDoc } from '@btps/sdk/trust';
+import type { BTPEntityType, BTPTrustPermissions, BTPTrustReqDoc } from '@btps/sdk/trust';
 
 class TrustManager {
   constructor(
@@ -387,6 +387,29 @@ class TrustManager {
 
     if (response.error) {
       throw new Error(`Failed to revoke trust: ${response.error.message}`);
+    }
+
+    return response.response;
+  }
+
+  // Since 1.2: ask again for a trust the user asked for and then revoked. `endedRequestId`
+  // is that trust record's requestId; a renewal asks for its permissions afresh.
+  async renewTrust(
+    recipient: string,
+    endedRequestId: string,
+    trustData: Omit<BTPTrustReqDoc, 'id'>,
+    permissions: BTPTrustPermissions,
+    entityType: BTPEntityType,
+  ) {
+    const response = await this.agent.command(
+      'trust.request',
+      recipient,
+      { id: randomUUID(), ...trustData },
+      { permissions, entityType, renews: endedRequestId },
+    );
+
+    if (response.error) {
+      throw new Error(`Failed to renew trust: ${response.error.message}`);
     }
 
     return response.response;

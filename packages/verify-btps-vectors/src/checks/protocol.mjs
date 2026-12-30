@@ -258,6 +258,7 @@ export function protocolSdkChecks(sdk, set, receiverPrivateKeyPem) {
     ...[
       ['trust-permissions', set.trustPermissions.envelopes],
       ['details', set.details.envelopes],
+      ['trust-renewal', set.trustRenewal.envelopes],
     ].flatMap(([file, cases]) =>
       cases.map((c) =>
         check(`${file}/envelope/${c.name}`, () => {
@@ -281,6 +282,16 @@ export function protocolSdkChecks(sdk, set, receiverPrivateKeyPem) {
       problemCheck(`trust-permissions/document-type/${c.name}`, 'documentTypeProblem', c, [
         c.record,
       ]),
+    ),
+    // Since 1.2: a trust request against the receiver's record: a bare one on an active trust, a renewal.
+    ...set.trustRenewal.requests.map((c) =>
+      check(`trust-renewal/request/${c.name}`, () => {
+        const validate = rules.agreements?.validateTrustRequest;
+        ensure(typeof validate === 'function', 'the SDK has no validateTrustRequest');
+        const { isValid, error } = validate(c.record ?? undefined, c.request);
+        const found = isValid ? 'accept' : error?.code;
+        ensure(found === c.expect, `${found}; expected ${c.expect}${c.why ? `: ${c.why}` : ''}`);
+      }),
     ),
     ...set.details.held.map((c) =>
       problemCheck(`details/held/${c.name}`, 'detailsProblem', c, [

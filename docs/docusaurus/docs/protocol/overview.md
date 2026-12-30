@@ -84,7 +84,10 @@ The receiver answers with a signed trust response (`TRUST_RES`), and both sides 
 - If rejected, no messages are allowed; with a `retryAfterDate`, a new request is refused until it passes
 - If blocked, no messages are allowed, and every new request is refused until the receiver changes the record
 
-A new trust request is refused while a trust is active or blocked, or before its `retryAfterDate`. The sender is told only `BTP_ERROR_TRUST_NOT_ALLOWED`: the receiver's reason stays with the receiver. Since 1.2, a request with `change: true` changes an active trust, asking for the whole set of permissions now wanted, unless a change is already pending.
+A new trust request is refused while a trust is active or blocked, or before its `retryAfterDate`. The sender is told only `BTP_ERROR_TRUST_NOT_ALLOWED`: the receiver's reason stays with the receiver. An active trust takes two kinds of request:
+
+- **A change**, since 1.2: a request with `change: true` asks for the whole set of permissions now wanted, unless a change is already pending ([Trust permissions](./specifications/transporter-artifact.md#trust-permissions)).
+- **A renewal**, since 1.2: a request whose `renews` names the `requestId` of a trust its requester ended, taken once ([Renewing a trust](./specifications/transporter-artifact.md#renewing-a-trust), [Trust Record](./trustRecord.md#renewing-a-trust)).
 
 ### 4. Message Delivery
 
@@ -221,7 +224,7 @@ This flexibility ensures BTPS can scale from static file hosting to full enterpr
 
 - **Trust Validation**: Always verify trust before accepting messages
 - **Privacy Enforcement**: Enforce agreed privacy requirements strictly
-- **Trust Expiration**: Monitor and renew trust relationships before expiration
+- **Trust Expiration**: Monitor expiry, and extend a trust before it expires
 - **Access Control**: Implement proper access controls for trust store management
 
 ### Operational Security
