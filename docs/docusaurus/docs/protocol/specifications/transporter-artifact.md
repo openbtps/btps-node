@@ -1061,7 +1061,7 @@ So every `BTPS_EVENT` carries `relatesTo` in its envelope, outside the encrypted
 }
 ```
 
-Answering that question is required of every trust store (`isKnownArtifact`, see [AbstractTrustStore](../../sdk/classApiReference.md#abstracttruststore)), because only the platform knows which artifacts it delivered. A server whose store answers `false` accepts no events.
+Answering that question is required of every trust store (`isKnownArtifact`, see [AbstractTrustStore](../../sdk/classApiReference.md#abstracttruststore)), because only the platform knows which artifacts it delivered. A server whose store answers `false` accepts no events. Since 1.2, `JsonTrustStore` answers it with an `isKnownArtifact` callback given in its options (see [Which artifacts your platform knows](../../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows)).
 
 #### Agreement events
 

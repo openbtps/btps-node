@@ -192,7 +192,7 @@ For simple or self-hosted BTPS servers, `JsonTrustStore` keeps trust records in 
 
 For larger organizations or advanced deployments, BTPS supports pluggable trust storage. You can implement your own TrustStore backend by extending the `AbstractTrustStore` class provided by the SDK. This allows you to connect to any database system you prefer (e.g., MongoDB, SQL, cloud storage) by implementing the required methods for trust management.
 
-- **Simple/self-hosted:** Use `JsonTrustStore` with a local JSON file
+- **Simple/self-hosted:** Use `JsonTrustStore` with a local JSON file. It keeps trust records, not artifacts: to accept lifecycle events, give it an `isKnownArtifact` callback that answers from the artifacts you sent and received (see [Which artifacts your platform knows](../getting-started/server/dataStorageSupport.md#which-artifacts-your-platform-knows))
 - **Enterprise/advanced:** Implement a custom TrustStore (e.g., database-backed) by extending `AbstractTrustStore`
 
 This flexibility ensures BTPS can scale from static file hosting to full enterprise integration.

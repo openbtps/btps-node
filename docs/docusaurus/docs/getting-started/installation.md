@@ -99,6 +99,7 @@ const server = new BtpsServer({
     privateKey: '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----',
     selector: 'btps1', // the selector your key is published under
   },
+  // Since 1.2, to accept lifecycle events, also pass isKnownArtifact (see below)
   trustStore: new JsonTrustStore({ connection: './trust.json' }),
   // TLS is required: the server's certificate and its key
   tlsOptions: {
@@ -171,6 +172,8 @@ if (error) {
   }
 }
 ```
+
+The server accepts a lifecycle event (`BTPS_EVENT`) only about an artifact its trust store knows. `JsonTrustStore` keeps trust records, not artifacts, so give it an `isKnownArtifact` callback that answers from the artifacts you sent and received (see [Which artifacts your platform knows](./server/dataStorageSupport.md#which-artifacts-your-platform-knows)).
 
 ### 🔧 Core Components
 

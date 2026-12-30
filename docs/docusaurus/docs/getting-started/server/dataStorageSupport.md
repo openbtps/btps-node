@@ -89,6 +89,66 @@ const identityStore = new JsonIdentityStore({
 - **Multi-tenant support**: Entity-based organization
 - **Auto-reload**: Detects external file changes
 
+## Which artifacts your platform knows
+
+A server accepts a `BTPS_EVENT` only when the trust store's `isKnownArtifact` says the artifact the event names (`relatesTo`) passed between its two parties. Since 1.2, a `DETAILS_RES` is accepted the same way, for the request it answers. The server asks this inside its own trust check, so the answer must come from the trust store. Middleware runs before and after that check: it can add a refusal, but it cannot turn the store's refusal into an acceptance.
+
+The SDK keeps no artifacts: your platform does. A trust store answers from wherever your platform keeps the artifacts it sent and received. There are two ways to give it that answer.
+
+### The simple way: `JsonTrustStore`'s callback
+
+Since 1.2, `JsonTrustStore` takes an optional `isKnownArtifact` callback in its options ([`JsonTrustStoreOptions`](../../sdk/typesAndInterfaces.md#jsontruststoreoptions)). The store keeps the trust records. The callback answers whether an artifact is known, from your own records.
+
+- **Without a callback** the store knows of no artifact, as before. A server using it accepts no `BTPS_EVENT` and no `DETAILS_RES`.
+- **A callback that throws, rejects, or answers anything but `true`** gives `false`.
+
+Remember both what you send and what you receive. An event about an invoice you sent arrives from its payer, and a `DETAILS_RES` answers a request you sent. Answer in either direction:
+
+```ts check
+import { JsonTrustStore, type BTPKnownArtifactQuery } from '@btps/sdk/trust';
+
+// Every artifact your platform sent or received, by its id.
+const exchanged = new Map<string, { from: string; to: string }>();
+
+// Call it for each artifact you send, and for each one your handler takes.
+export function remember(artifact: { id: string; from: string; to: string }) {
+  exchanged.set(artifact.id, { from: artifact.from, to: artifact.to });
+}
+
+export function isKnownArtifact({ artifactId, from, to }: BTPKnownArtifactQuery): boolean {
+  const seen = exchanged.get(artifactId);
+  if (!seen) return false;
+  return (seen.from === from && seen.to === to) || (seen.from === to && seen.to === from);
+}
+
+export const trustStore = new JsonTrustStore({ connection: './data/trust.json', isKnownArtifact });
+```
+
+A `Map` lives in one process and is lost on restart. In production, and with several server instances, answer from shared storage, such as a database:
+
+```ts check
+import { JsonTrustStore } from '@btps/sdk/trust';
+
+// Your own data access: one row for each artifact your platform sent or received.
+declare const artifacts: {
+  exists(where: { id: string; from: string; to: string }): Promise<boolean>;
+};
+
+export const trustStore = new JsonTrustStore({
+  connection: './data/trust.json',
+  // In either direction
+  isKnownArtifact: async ({ artifactId, from, to }) =>
+    (await artifacts.exists({ id: artifactId, from, to })) ||
+    (await artifacts.exists({ id: artifactId, from: to, to: from })),
+});
+```
+
+### The full way: your own store
+
+A platform with its own trust store implements `isKnownArtifact` as one of its methods: extend `AbstractTrustStore`, as the [MongoDB](#basic-mongodb-trust-store) and [PostgreSQL](#postgresql-trust-store) stores below do. You can also extend `JsonTrustStore` and override `isKnownArtifact` (see [JsonTrustStore](../../sdk/classApiReference.md#jsontruststore)).
+
+Checks that refuse more, such as an event's chain or what a details response may name, stay middleware (see [Your platform's checks](../../features/platformChecks.md)).
+
 ## MongoDB Trust Store Implementation
 
 ### Basic MongoDB Trust Store
@@ -140,7 +200,7 @@ export class MongoTrustStore extends AbstractTrustStore<BTPTrustRecord> {
 
 **Important**: The `computedId` parameter should be used as the record's `id` field. Do not generate your own IDs for trust records.
 
-**Events**: `isKnownArtifact` is required. Every lifecycle event (`BTPS_EVENT`) names, in `relatesTo`, the `BTPS_DOC` artifact that delivered its invoice, and the server accepts the event only when this method says that artifact passed between the event's two parties. Answer it from wherever your platform records the artifacts it sends and receives. See [Lifecycle Event](../../protocol/specifications/transporter-artifact.md#4-lifecycle-event-btps_event).
+**Events**: `isKnownArtifact` is required. Every lifecycle event (`BTPS_EVENT`) names, in `relatesTo`, the `BTPS_DOC` artifact that delivered its invoice, and the server accepts the event only when this method says that artifact passed between the event's two parties. Answer it from wherever your platform records the artifacts it sends and receives (see [Which artifacts your platform knows](#which-artifacts-your-platform-knows)). See [Lifecycle Event](../../protocol/specifications/transporter-artifact.md#4-lifecycle-event-btps_event).
 
 **Since 1.2**, a `DETAILS_RES` is accepted the same way: only when this method knows the request it names in `relatesTo`. The store reads nothing else. Checks that need more of your records, such as an event's chain or what a details response may name, are your platform's, added as middleware with your own lookups (see [Middlewares](./middlewares.md)).
 
@@ -371,13 +431,14 @@ console.log('🚀 BTPS Server with MongoDB storage running');
 
 ### Using JsonStorageStore for Development
 
-For development and testing, you can use the built-in JSON storage:
+For development and testing, you can use the built-in JSON storage. Give `JsonTrustStore` an `isKnownArtifact` callback, or the server accepts no events (see [Which artifacts your platform knows](#which-artifacts-your-platform-knows)):
 
 ```typescript
 import { BtpsServer } from '@btps/sdk/server';
 import { JsonTrustStore } from '@btps/sdk/trust';
 import { JsonIdentityStore } from '@btps/sdk/storage';
 import { readFileSync } from 'fs';
+import { isKnownArtifact } from './artifacts'; // your lookup, as above
 
 const server = new BtpsServer({
   serverIdentity: {
@@ -389,6 +450,7 @@ const server = new BtpsServer({
   trustStore: new JsonTrustStore({
     connection: './data/trust.json',
     entityName: 'trusted_senders',
+    isKnownArtifact, // since 1.2
   }),
   identityStore: new JsonIdentityStore({
     // Optional: for SaaS-managed users

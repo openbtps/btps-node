@@ -2430,7 +2430,7 @@ const BTP_ERROR_EVENT_UNRELATED: BTPError;
 ```
 
 **Description:**
-Server-side-only error constant for a `BTPS_EVENT` whose `relatesTo` the trust store does not know as an artifact between the event's two parties (see `isKnownArtifact` on [AbstractTrustStore](./classApiReference.md#isknownartifact)). Like a revoked trust, it never reaches the wire: the sender receives `BTP_ERROR_TRUST_NOT_ALLOWED`.
+Server-side-only error constant for a `BTPS_EVENT` whose `relatesTo` the trust store does not know as an artifact between the event's two parties. A `DETAILS_RES` whose request the store does not know is refused with `BTP_ERROR_PERMISSION` instead, since 1.2 (see `isKnownArtifact` on [AbstractTrustStore](./classApiReference.md#isknownartifact); `JsonTrustStore` answers it with the callback in its [options](./typesAndInterfaces.md#jsontruststoreoptions), since 1.2, and without one refuses every event this way). Like a revoked trust, it never reaches the wire: the sender receives `BTP_ERROR_TRUST_NOT_ALLOWED`.
 
 **Properties:**
 
