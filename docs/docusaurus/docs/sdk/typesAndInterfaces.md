@@ -1026,7 +1026,7 @@ interface BTPBoundViewProblem {
   check: 'wellFormed' | 'keyFacts' | 'shownInFull' | 'notHidden';
   message: string;
   element?: number; // the element's index in elements
-  field?: string; // the key fact it is about
+  field?: string; // the key fact it is about; absent when the key facts check is over its work budget
 }
 ```
 

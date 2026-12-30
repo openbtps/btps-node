@@ -403,6 +403,23 @@ was not loaded with `initBoundViewEngine`). Either way, show your own view
 of the signed data instead, with a notice saying why. The document is still accepted: only its BoundView is not
 shown.
 
+### Drawing a long document
+
+`renderBoundView` takes one option, `scale`, 2 by default. The picture is
+the canvas's width times its height times the scale squared, at 4 bytes a
+pixel, held whole while it is drawn. A full canvas, 2,000 by 40,000, at
+scale 2 is about 1.28 GB of pixels; at scale 1, about 320 MB. For a long
+document, draw at a smaller scale, for example from `boundView.page.height`:
+
+```ts
+// Scale 2 for a page or two, less for a long document
+const scale = openedDocument.boundView.page.height > 5000 ? 1 : 2;
+const png = await renderBoundView(openedDocument, { scale });
+```
+
+The engine's memory is its own, and is freed when each picture is done, so
+an app that draws many documents does not run out.
+
 ### The check's result
 
 The SDK hands you the result of its check with the document, so your app

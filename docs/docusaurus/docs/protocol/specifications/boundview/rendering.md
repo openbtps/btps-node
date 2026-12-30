@@ -130,12 +130,12 @@ A WebAssembly module runs in a closed box. It has its own block of memory and
 cannot read or write anything outside it, and it can reach only the functions
 its host hands it. `renderBoundView` hands it none that reach the outside world:
 
-| The engine has                                 | The engine has no                                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
-| The drawing, as shapes, glyph paths and pixels | Network: it cannot fetch an address, so a BoundView cannot report that it was opened |
-| Its own memory, sized to the canvas's limits   | Files: it cannot read the device's fonts, images or anything else                    |
-|                                                | Page or DOM: it is not HTML, so there is no script, style or link to run or follow   |
-|                                                | System fonts: none are given it, and it needs none, because text arrives as paths    |
+| The engine has                                  | The engine has no                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| The drawing, as shapes, glyph paths and pixels  | Network: it cannot fetch an address, so a BoundView cannot report that it was opened |
+| Its own memory, freed when each picture is done | Files: it cannot read the device's fonts, images or anything else                    |
+|                                                 | Page or DOM: it is not HTML, so there is no script, style or link to run or follow   |
+|                                                 | System fonts: none are given it, and it needs none, because text arrives as paths    |
 
 ```mermaid
 flowchart LR
@@ -159,7 +159,9 @@ What goes into the box and what comes out:
    again by `renderBoundView` itself before the engine decodes them.
 2. **Inside.** The engine draws the page by the rules above. The canvas's
    [limits](./canvas.md#limits) bound how much it can be asked to draw, so a
-   crafted canvas cannot make it run without end or exhaust memory.
+   crafted canvas cannot make it run without end. The picture's memory grows
+   with the canvas and the scale: a long canvas is memory-heavy to draw
+   ([Drawing a long document](./using.md#drawing-a-long-document)).
 3. **Out.** A PNG, and nothing else: pixels the app displays as an image. No
    text, markup or link comes back out, so nothing in a BoundView can become
    something the app runs.

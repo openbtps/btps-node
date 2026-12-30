@@ -61,6 +61,31 @@ and what it is about:
 | `field`   | string                                                 | No       | The key fact it is about                           |
 | `element` | number                                                 | No       | The index in `elements` of the element it is about |
 
+For example, a BoundView that leaves out the tax and draws the total too
+small for its box, and one too complex for the key facts check, which
+names no field ([The key facts work budget](#the-key-facts-work-budget)):
+
+```json sketch
+{
+  "show": false,
+  "problems": [
+    {
+      "check": "keyFacts",
+      "field": "taxAmount",
+      "message": "taxAmount is a key fact and is not shown"
+    },
+    { "check": "shownInFull", "element": 12, "message": "the value does not fit its box" }
+  ]
+}
+```
+
+```json sketch
+{
+  "show": false,
+  "problems": [{ "check": "keyFacts", "message": "it is too complex to check its key facts" }]
+}
+```
+
 A document that is validated first never reaches the checks with a
 malformed BoundView: it is refused. If a document reaches the check without
 having been validated, and its BoundView turns out not to be well formed,
@@ -347,7 +372,10 @@ one BoundView. Count, for every sample row of every fact, each edge of each
 `path` beneath it, plus each sample point times each fill and each image
 beneath it, plus each image's pixels (`width × height`) once in the
 BoundView, when the image is first read. A BoundView that needs more fails
-"Not hidden", so a receiver is never made to work without end. The key facts
+"Not hidden", with the problem
+`{ "check": "notHidden", "element": <index>, "message": "it is too complex to check what lies beneath it" }`
+on the fact being checked when the budget runs out and on every fact after
+it, so a receiver is never made to work without end. The key facts
 check has a budget of its own ([The key facts work budget](#the-key-facts-work-budget)).
 
 ### Nothing to fetch, nothing to run
