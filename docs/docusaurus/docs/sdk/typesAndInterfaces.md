@@ -1045,8 +1045,8 @@ Since 1.2. A letter's or an agreement's sign-off, signed with it: drawn by a Bou
 
 ```ts
 interface BTPSignatory {
-  name: string; // 1 to 100 characters, plain text
-  title?: string; // 1 to 100 characters, plain text
+  name: string; // 1 to 200 characters, plain text (BTPS_FIELD_LIMITS.signature.text)
+  title?: string; // 1 to 200 characters, plain text (BTPS_FIELD_LIMITS.signature.text)
   visualSignature?: BTPVisualSignature; // typed, or drawn on a 1000 by 300 canvas
 }
 ```
@@ -1614,7 +1614,7 @@ type BTPAgreementRef = { originator: string; id: string; contentSha256: string }
 
 // Since 1.2, one entry of an agreement's acceptance.signers has no exported name of its own:
 // BTPAgreementDoc['acceptance']['signers'][number] is { address: string; name?: string; email?: string }.
-// name: the signer's legal name, plain text, 1 to 200. email: RFC 5321, lower case, at most 254;
+// name: the signer's legal name, plain text, 1 to 200 (signature.text, as a signatory's name). email: RFC 5321, lower case, at most 254;
 // an entry with an email is an email signer's, whose statement carries its name.
 
 type BTPAgreementStatement = {

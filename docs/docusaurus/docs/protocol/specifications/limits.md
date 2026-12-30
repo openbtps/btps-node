@@ -154,8 +154,8 @@ Since 1.2, in a `1.2.0` artifact, a letter may carry its sender's `signatory`:
 
 | Field                                                       |                Limit |
 | ----------------------------------------------------------- | -------------------: |
-| `signatory.name`, `signatory.title`                         |                  100 |
-| `signatory.visualSignature.text` (typed)                    |                  100 |
+| `signatory.name`, `signatory.title`                         |                  200 |
+| `signatory.visualSignature.text` (typed)                    |                  200 |
 | `signatory.visualSignature.strokes` (drawn): strokes        |                   32 |
 | `signatory.visualSignature.strokes`: points a stroke        |                  512 |
 | `signatory.visualSignature.strokes`: points in all          |                2,048 |
@@ -404,7 +404,7 @@ BTPS_FIELD_LIMITS.lineItems.rows; // 10000
 BTPS_FIELD_LIMITS.lineItems.cell; // 1000, since 1.2
 BTPS_FIELD_LIMITS.agreement.statementPaddingBucket; // 4096, since 1.2
 BTPS_FIELD_LIMITS.agreement.cosignatureCiphertextChars; // 262144, since 1.2
-BTPS_FIELD_LIMITS.agreement.signerName; // 200, since 1.2
+BTPS_FIELD_LIMITS.signature.text; // 200, since 1.2: every name a person signs with
 BTPS_FIELD_LIMITS.agreement.signerEmail; // 254, since 1.2
 BTPS_FIELD_LIMITS.agreement.timestampTokenChars; // 16384, since 1.2
 BTPS_FIELD_LIMITS.documentAttachments; // { standard: 20, ceiling: 1000 }, since 1.2

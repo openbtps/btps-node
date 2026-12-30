@@ -116,7 +116,7 @@ Since 1.2, each entry of `acceptance.signers` names a signer by its BTPS address
 | Field     | Type     | Required | What it says                                                                                                                 |
 | --------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `address` | identity | yes      | the signer's BTPS address                                                                                                    |
-| `name`    | string   | no       | the signer's legal name: plain text, as a signatory's name is, 1 to 200 characters (`BTPS_FIELD_LIMITS.agreement.signerName`) |
+| `name`    | string   | no       | the signer's legal name: plain text, 1 to 200 characters, the same rule as a signatory's name (`BTPS_FIELD_LIMITS.signature.text`) |
 | `email`   | string   | no       | the signer's email: an RFC 5321 address, in lower case, at most 254 characters (`BTPS_FIELD_LIMITS.agreement.signerEmail`)     |
 
 An entry has no other field. Both `name` and `email` are signed by the originator with the rest of the agreement.
@@ -243,7 +243,7 @@ The statement it encrypts, once opened. Here Alice viewed and accepted in Chrome
 - **`artifactId`** is the `id` of the artifact that first delivers the statement: the answer itself, whose event has the same `id`. On a device it is the device's delegated artifact's. The cosignature names the same id, so the statement cannot be moved into another artifact.
 - **`previous`**, in a sequential agreement, on every statement after the first: the SHA-256 of the cosignature before it (`cosignatureSha256`), signature included.
 - **`terms`** repeats the agreement's terms exactly; **`signedAt`** is the signer's own signed time, which the deadline is checked against. The token beside its cosignature must be dated no earlier than `signedAt` less 300 seconds: the recipient's `decryptVerify` refuses it otherwise (`BTP_ERROR_COSIGNATURE_TIMESTAMP`).
-- **`name`**, since 1.2: the signer's own legal name, by the same rules as a signer entry's (plain text, 1 to 200 characters). Required in an email signer's statement, accepted or declined, and optional in any other. It is inside the statement, so the signer's signature covers it.
+- **`name`**, since 1.2: the signer's own legal name, by the same rules as a signer entry's (plain text, 1 to 200 characters, `BTPS_FIELD_LIMITS.signature.text`). Required in an email signer's statement, accepted or declined, and optional in any other. It is inside the statement, so the signer's signature covers it.
 - **`visualSignature`**, optional, on an acceptance only: the signer's own signature, typed (`{ type: "typed", text }`) or drawn (`{ type: "drawn", strokes }`), with a letter's limits. It is inside the statement, so the signature covers it: another one, or none, no longer checks. A platform may require one before it lets its user accept.
 - **`consent`**, optional, on an acceptance only: the signer's consent to sign electronically, `{ electronic: true, disclosureSha256, at }`. `disclosureSha256` is the SHA-256 of the disclosure the signer's platform showed it, in that platform's own words; `at` is when it agreed, no later than `signedAt`. BTPS carries the fact; each platform writes and versions its own wording. A decline with a `consent` is refused.
 - **`viewedAt`**, optional, on an acceptance or a decline: when the signer first viewed the agreement, no later than `signedAt`.

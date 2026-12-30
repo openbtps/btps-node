@@ -78,7 +78,7 @@
                     "$ref": "#/$defs/address"
                   },
                   "name": {
-                    "description": "Since 1.2, optional: the name the originator knows this signer by, plain text.",
+                    "description": "Since 1.2, optional: the name the originator knows this signer by, plain text of 1 to 200 characters, the same rule as a signatory's name (BTPS_FIELD_LIMITS.signature.text).",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200

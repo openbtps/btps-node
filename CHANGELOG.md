@@ -135,8 +135,8 @@ names itself in its answer.
   platform that runs them itself. **`BTPCosignatureTimestamp`**, the entry's type.
 - **A signer's `name` and `email` in an agreement.** Each entry of
   `acceptance.signers` may carry `name`, the signer's legal name (plain text,
-  as a signatory's name is, 1 to 200 characters,
-  `BTPS_FIELD_LIMITS.agreement.signerName`), and `email` (an RFC 5321
+  1 to 200 characters, the same rule as a signatory's name,
+  `BTPS_FIELD_LIMITS.signature.text`), and `email` (an RFC 5321
   address, lower case, at most 254 characters,
   `BTPS_FIELD_LIMITS.agreement.signerEmail`), signed by the originator with
   the rest. A signer whose entry has an `email` is an email signer.
@@ -176,6 +176,16 @@ names itself in its answer.
   forward the tokens it received.
 - **An agreement's signer entry** is `{ address, name?, email? }`, was
   `{ address }`.
+- **One limit for every name a person signs with**
+  (`BTPS_FIELD_LIMITS.signature.text`, under 1.2.0): 100 → 200 characters,
+  room for a long legal name. It covers a signatory's `name` and `title`, a
+  typed `visualSignature`'s `text`, an agreement signer entry's `name` and a
+  statement's own `name`, all plain text (no control, hidden or
+  direction-changing characters), 1 to 200. Only a limit loosens, so nothing
+  valid before is refused; a receiver on rc.3.7 or earlier refuses a
+  signatory name, title or typed signature over 100 characters. The letter
+  signatory vectors test 200 (accepted) and 201 (refused, "a name is at most
+  200 characters").
 
 - **BoundView limits for long documents** (`BTPS_FIELD_LIMITS.boundView`,
   under 1.2.0): `textElements` 1,000 → 5,000, `elements` 2,000 → 10,000,
