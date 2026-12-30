@@ -19,6 +19,7 @@ import { validateAgentDocument } from '@core/server/schemas/helpers.js';
 import {
   BtpAuthReqDocSchema,
   BtpCosignatureSchema,
+  BtpCosignatureTimestampSchema,
   BtpDetailsNoteDocSchema,
   BtpDocSchema,
 } from '@core/server/schemas/btpsDocsSchema.js';
@@ -83,6 +84,11 @@ export const BtpsAgentCommandSchema = z.object({
     // Since 1.2: cosignatures, as the transporter artifact carries them; the receiving server checks them.
     cosignatures: boundedArray(
       BtpCosignatureSchema,
+      BTPS_FIELD_LIMITS.agreement.signers,
+    ).optional(),
+    // Since 1.2: a timestamp token beside each cosignature; the receiving server checks them.
+    timestamps: boundedArray(
+      BtpCosignatureTimestampSchema,
       BTPS_FIELD_LIMITS.agreement.signers,
     ).optional(),
   }).optional(),
@@ -200,6 +206,15 @@ export const BtpsAgentCommandCallSchema = BtpsAgentCommandSchema.refine(
     message: 'options.cosignatures is only on event.send: only a BTPS_EVENT carries cosignatures',
     path: ['options', 'cosignatures'],
   })
+  .refine(
+    (data) =>
+      data.options?.timestamps === undefined ||
+      (data.actionType === 'event.send' && data.options.cosignatures !== undefined),
+    {
+      message: 'options.timestamps is only on event.send, beside options.cosignatures',
+      path: ['options', 'timestamps'],
+    },
+  )
   .refine((data) => data.options?.syncOf === undefined || data.actionType === 'artifact.send', {
     message: 'options.syncOf is only on artifact.send',
     path: ['options', 'syncOf'],

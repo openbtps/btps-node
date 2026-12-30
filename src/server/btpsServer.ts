@@ -23,6 +23,7 @@ import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
 import {
   BTP_ERROR_SIG_VERIFICATION,
+  BTP_ERROR_COSIGNATURE_TIMESTAMP,
   BTP_ERROR_INVALID_JSON,
   BTP_ERROR_VALIDATION,
   BTP_ERROR_TRUST_NOT_ALLOWED,
@@ -133,6 +134,7 @@ import {
   type BTPKeyChainCheck,
 } from '@core/delegation/verifyTransporterSignature.js';
 import { cosignaturesProblem } from '@core/trust/cosignatures.js';
+import { cosignatureTimestampsProblem } from '@core/trust/timestamps.js';
 import { createDefaultKeyResolver, type BtpsKeyResolver } from '@core/crypto/keyResolver.js';
 import { resolveKeyChainCacheSeconds } from './libs/keyChains.js';
 import { DEFAULT_KEY_CHAIN_MAX_CACHE_SECONDS } from '@core/trust/keyChainTimes.js';
@@ -1428,22 +1430,46 @@ export class BtpsServer {
       this.keyResolver,
       this.keyChains,
     );
-    if (!isValid || artifact.cosignatures === undefined) return { isValid, error };
+    if (!isValid) return { isValid, error };
     // Since 1.2: every cosignature it carries, checked here as its own signature is, without decrypting.
-    const problem = await cosignaturesProblem(
-      artifact,
-      async (identity, selector, _fingerprint, forwarded) => {
-        // A forwarded cosignature's key by its history: rotated away as planned still holds; compromised never does.
-        const keyChains =
-          forwarded && this.keyChains ? { ...this.keyChains, anyAge: true } : this.keyChains;
-        const { key } = await checkedSignatureKey(identity, selector, this.keyResolver, keyChains);
-        return key;
-      },
-    );
-    if (!problem) return { isValid, error };
+    const problem =
+      artifact.cosignatures === undefined
+        ? undefined
+        : await cosignaturesProblem(
+            artifact,
+            async (identity, selector, _fingerprint, forwarded) => {
+              // A forwarded cosignature's key by its history: rotated away as planned still holds; compromised never does.
+              const keyChains =
+                forwarded && this.keyChains ? { ...this.keyChains, anyAge: true } : this.keyChains;
+              const { key } = await checkedSignatureKey(
+                identity,
+                selector,
+                this.keyResolver,
+                keyChains,
+              );
+              return key;
+            },
+          );
+    if (problem) {
+      return {
+        isValid: false,
+        error: new BTPErrorException(BTP_ERROR_SIG_VERIFICATION, { meta: { reason: problem } }),
+      };
+    }
+    // Since 1.2: beside them, one RFC 3161 token each and none for anything else, checked without decrypting too.
+    const stamps = await cosignatureTimestampsProblem(artifact, {
+      maxSkewSeconds: this.maxArtifactAgeSeconds,
+    });
+    if (!stamps) return { isValid, error };
     return {
       isValid: false,
-      error: new BTPErrorException(BTP_ERROR_SIG_VERIFICATION, { meta: { reason: problem } }),
+      error: new BTPErrorException(
+        {
+          ...BTP_ERROR_COSIGNATURE_TIMESTAMP,
+          message: `${BTP_ERROR_COSIGNATURE_TIMESTAMP.message}: ${stamps}`,
+        },
+        { meta: { reason: stamps } },
+      ),
     };
   }
 

@@ -17,8 +17,10 @@
 import crypto from 'crypto';
 import { BTPErrorException } from '@core/error/index.js';
 import { BTP_ERROR_VALIDATION } from '@core/error/constant.js';
+import { DEFAULT_MAX_ARTIFACT_AGE_SECONDS } from '@core/server/constants/btps-protocol.js';
+import type { BTPTransporterArtifact } from '@core/server/types.js';
 import { cosignatureSha256 } from './cosignatures.js';
-import type { BTPCosignature } from './types.js';
+import type { BTPAgreementStatement, BTPCosignature, BTPCosignatureTimestamp } from './types.js';
 
 const SHA256 = '2.16.840.1.101.3.4.2.1';
 const TST_INFO = '1.2.840.113549.1.9.16.1.4';
@@ -214,4 +216,69 @@ export const timestampFacts = async (
   } catch {
     return unread;
   }
+};
+
+/**
+ * Since 1.2: why the timestamps beside `artifact`'s cosignatures do not hold, or undefined, checked as every BTPS
+ * server checks them on receipt, without decrypting: refused with `BTP_ERROR_COSIGNATURE_TIMESTAMP`. Each cosignature
+ * has exactly one token, matched by its SHA-256 (cosignatureSha256), and there is no token for anything else. Each
+ * token's imprint is that SHA-256, it is signed by the certificate it carries, that certificate is a timestamp
+ * authority's (RFC 3161 §2.3), and its time is no later than `now` plus `maxSkewSeconds` (the server's artifact time
+ * window, `DEFAULT_MAX_ARTIFACT_AGE_SECONDS` unless given). Which authority signed it is not judged: any authority's
+ * token passes, and whether it is trusted stays a fact (`timestampFacts`).
+ */
+export const cosignatureTimestampsProblem = async (
+  artifact: Pick<BTPTransporterArtifact, 'cosignatures' | 'timestamps'>,
+  options: { now?: number; maxSkewSeconds?: number } = {},
+): Promise<string | undefined> => {
+  const { cosignatures, timestamps } = artifact;
+  if (cosignatures === undefined) {
+    return timestamps === undefined ? undefined : 'timestamps are only beside cosignatures';
+  }
+  if (timestamps === undefined) return 'each cosignature carries its timestamp';
+  const hashes = cosignatures.map(cosignatureSha256);
+  const named = timestamps.map(({ cosignatureSha256: sha256 }) => sha256);
+  if (new Set(named).size !== named.length) return 'a cosignature has one timestamp';
+  if (hashes.some((sha256) => !named.includes(sha256)))
+    return "a cosignature's timestamp is missing";
+  if (named.some((sha256) => !hashes.includes(sha256)))
+    return 'a timestamp is for a cosignature the artifact carries';
+  const latest =
+    (options.now ?? Date.now()) +
+    (options.maxSkewSeconds ?? DEFAULT_MAX_ARTIFACT_AGE_SECONDS) * 1000;
+  for (const { cosignatureSha256: sha256, token } of timestamps) {
+    const facts = await timestampFacts(token, sha256);
+    if (!facts.imprintMatches) return "a timestamp is over its cosignature's SHA-256";
+    if (!facts.signatureValid) return 'a timestamp is signed by the certificate it carries';
+    if (facts.timestampingKeyUsage !== true)
+      return "a timestamp is signed by a timestamp authority's certificate (RFC 3161 §2.3)";
+    if (facts.time === undefined || Date.parse(facts.time) > latest)
+      return "a timestamp's time is no later than the receiver's clock and its time window";
+  }
+  return undefined;
+};
+
+/**
+ * Since 1.2: why the timestamp beside an opened cosignature does not fit its statement, or undefined, where the
+ * statement is opened (decryptVerify): its token, from `timestamps`, is there, and its time is no earlier than the
+ * statement's `signedAt` less `maxSkewSeconds` (`DEFAULT_MAX_ARTIFACT_AGE_SECONDS` unless given). The token's own
+ * rules are checked on receipt (cosignatureTimestampsProblem).
+ */
+export const statementTimestampProblem = async (
+  cosignature: BTPCosignature,
+  statement: Pick<BTPAgreementStatement, 'signedAt'>,
+  timestamps: readonly BTPCosignatureTimestamp[] | undefined,
+  options: { maxSkewSeconds?: number } = {},
+): Promise<string | undefined> => {
+  const sha256 = cosignatureSha256(cosignature);
+  const token = timestamps?.find(({ cosignatureSha256: named }) => named === sha256)?.token;
+  if (token === undefined) return "a cosignature's timestamp is missing";
+  const { time } = await timestampFacts(token, sha256);
+  const earliest =
+    Date.parse(statement.signedAt) -
+    (options.maxSkewSeconds ?? DEFAULT_MAX_ARTIFACT_AGE_SECONDS) * 1000;
+  if (time === undefined || !(Date.parse(time) >= earliest)) {
+    return "a timestamp's time is no earlier than its statement's signedAt, less the time window";
+  }
+  return undefined;
 };

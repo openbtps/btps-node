@@ -49,7 +49,7 @@ import {
   type Provider,
   type User,
 } from './harness.js';
-import { startTimestampAuthority } from './timestampAuthority.js';
+import { startTimestampAuthority } from '../timestampAuthority.js';
 
 vi.mock('dns/promises', async () => (await import('./zone.js')).dnsModule);
 

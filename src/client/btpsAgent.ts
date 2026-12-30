@@ -312,6 +312,7 @@ export class BtpsAgent extends BtpsClient {
       ...(options?.documentType !== undefined && { documentType: options.documentType }),
       ...(options?.details !== undefined && { details: options.details }),
       ...(options?.cosignatures !== undefined && { cosignatures: options.cosignatures }),
+      ...(options?.timestamps !== undefined && { timestamps: options.timestamps }),
       ...trustFields,
     };
 

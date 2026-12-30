@@ -17,6 +17,7 @@ import { agreementRef, signAgreement } from './agreements.js';
 import { cosign, cosignatureSha256 } from './cosignatures.js';
 import { buildEvidenceBundle, describeEvidenceFacts, verifyEvidenceBundle } from './evidence.js';
 import type { BTPAgreementStatement } from './types.js';
+import { startTimestampAuthority } from '../../../tests/timestampAuthority.js';
 
 const keyPair = () =>
   generateKeyPairSync('rsa', {
@@ -29,7 +30,12 @@ const ALICE = 'alice$client.example';
 const keys = { [BANK]: keyPair(), [ALICE]: keyPair() };
 const keyOf = (identity: string) => keys[identity as keyof typeof keys]?.publicKey;
 
-const signed = async () => {
+const signed = async (
+  options: {
+    signers?: { address: string; name?: string; email?: string }[];
+    aliceSays?: Partial<BTPAgreementStatement>;
+  } = {},
+) => {
   const agreement = await signAgreement(
     {
       type: 'agreement',
@@ -40,7 +46,7 @@ const signed = async () => {
       body: { format: 'text', content: 'Your plan, for 24 months.' },
       acceptance: {
         terms: [],
-        signers: [{ address: ALICE }, { address: BANK }],
+        signers: options.signers ?? [{ address: ALICE }, { address: BANK }],
         signingOrder: 'sequential',
       },
     },
@@ -55,6 +61,7 @@ const signed = async () => {
     artifactId: randomUUID(),
     decision: 'accepted',
     signedAt: '2026-11-02T00:00:00.000Z',
+    ...options.aliceSays,
   };
   const alice = await cosign({
     statement: aliceSaid,
@@ -214,5 +221,77 @@ describe('an evidence bundle', () => {
     expect(describeEvidenceFacts(stamped)).toContain(
       "timestamped 2026-11-02T00:05:00.000Z by CN=Test TSA: over this statement yes, signed yes, an authority's certificate yes, trusted no roots given",
     );
+  });
+
+  it('carries the token that travelled beside each cosignature, once, and no other', async () => {
+    const { agreement, cosignatures, statements } = await signed();
+    const tsa = await startTimestampAuthority('Evidence Test TSA');
+    const [alice, bank] = await tsa.stamp(cosignatures);
+    const stray = { cosignatureSha256: 'f'.repeat(64), token: alice!.token };
+    const bundle = buildEvidenceBundle(
+      {
+        originator: BANK,
+        agreement,
+        cosignatures,
+        statements,
+        // As the forwards carried them: Alice's came again on each, beside one the bundle has no cosignature for.
+        timestamps: [alice!, bank!, alice!, stray],
+      },
+      keyOf,
+    );
+    expect(bundle.timestamps).toEqual([alice, bank]);
+    const facts = await verifyEvidenceBundle(bundle, { trustedTimestampRoots: [tsa.rootPem] });
+    expect(facts.statements.map((s) => s.timestamp?.trusted)).toEqual([true, true]);
+    expect(describeEvidenceFacts(facts)).toContain(
+      'by CN=Evidence Test TSA: over this statement yes',
+    );
+    // None given, none kept.
+    expect(
+      buildEvidenceBundle({ originator: BANK, agreement, cosignatures, statements }, keyOf)
+        .timestamps,
+    ).toBeUndefined();
+  });
+
+  it('names each signer by its entry, and an email signer by the name it gave, which it must give', async () => {
+    const signers = [
+      { address: ALICE, name: 'Alice Ng', email: 'alice@client.example' },
+      { address: BANK, name: 'Example Bank' },
+    ];
+    const named = await signed({ signers, aliceSays: { name: 'Alice Mei Ng' } });
+    const facts = await verifyEvidenceBundle(
+      buildEvidenceBundle({ originator: BANK, ...named }, keyOf),
+    );
+    expect(facts.statements[0]).toMatchObject({
+      name: 'Alice Ng',
+      email: 'alice@client.example',
+      signedName: 'Alice Mei Ng',
+      nameGiven: true,
+    });
+    expect(facts.statements[1]).toMatchObject({ name: 'Example Bank' });
+    expect(facts.statements[1]).not.toHaveProperty('email');
+    expect(facts.statements[1]).not.toHaveProperty('nameGiven');
+    expect(facts.complete).toBe(true);
+    const text = describeEvidenceFacts(facts);
+    expect(text).toContain(`1. ${ALICE} (Alice Ng, alice@client.example): accepted (identity)`);
+    expect(text).toContain('   email signer, signed as Alice Mei Ng');
+    expect(text).toContain(`2. ${BANK} (Example Bank): accepted (identity)`);
+
+    // An email signer's statement without its name: reported, and the agreement is not complete.
+    const unnamed = await signed({ signers });
+    const without = await verifyEvidenceBundle(
+      buildEvidenceBundle({ originator: BANK, ...unnamed }, keyOf),
+    );
+    expect(without.statements[0]).toMatchObject({ nameGiven: false });
+    expect(without.statements[0]).not.toHaveProperty('signedName');
+    expect(without.complete).toBe(false);
+    expect(describeEvidenceFacts(without)).toContain('   email signer, signed as NO NAME GIVEN');
+
+    // An account signer may name itself too.
+    const self = await signed({ aliceSays: { name: 'Alice Ng' } });
+    const selfFacts = await verifyEvidenceBundle(
+      buildEvidenceBundle({ originator: BANK, ...self }, keyOf),
+    );
+    expect(selfFacts.statements[0]).toMatchObject({ signedName: 'Alice Ng' });
+    expect(describeEvidenceFacts(selfFacts)).toContain('   signed as Alice Ng');
   });
 });

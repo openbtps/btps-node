@@ -14,11 +14,12 @@ import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync, randomUUID } from 'crypto';
 import { signBtpPayload } from '../crypto/index.js';
 import { decryptVerify } from '../crypto/decryptVerify.js';
-import { BTP_ERROR_SIG_VERIFICATION } from '../error/constant.js';
+import { BTP_ERROR_COSIGNATURE_TIMESTAMP, BTP_ERROR_SIG_VERIFICATION } from '../error/constant.js';
 import { BtpCosignatureSchema } from '../server/schemas/btpsDocsSchema.js';
 import type { BTPTransporterArtifact } from '../server/types.js';
 import { cosign, cosignatureSha256, cosignaturesProblem, openCosignature } from './cosignatures.js';
 import type { BTPAgreementStatement, BTPCosignature } from './types.js';
+import { startTimestampAuthority } from '../../../tests/timestampAuthority.js';
 
 const keyPair = () =>
   generateKeyPairSync('rsa', {
@@ -195,11 +196,23 @@ describe('a cosignature', () => {
 });
 
 describe('decryptVerify and cosignatures', () => {
-  /** Bob's answer to Acme, signed as sent: the event names the agreement its cosignature does. */
-  const answerFromBob = async (to = ACME) => {
+  const authority = startTimestampAuthority('Cosignatures Test TSA');
+  /**
+   * Bob's answer to Acme, signed as sent: the event names the agreement its cosignature does, and carries the
+   * token its provider asked for (by default now; `genTime` otherwise, `null` for none).
+   */
+  const answerFromBob = async (to = ACME, genTime?: Date | null) => {
     const id = randomUUID();
-    const { signature: _unsigned, ...unsigned } = event(BOB, id, [await cosignBy(BOB, id)]);
-    const artifact = { ...unsigned, to, document: { agreement: ref, eventType: 'accepted' } };
+    const cosignature = await cosignBy(BOB, id);
+    const timestamps =
+      genTime === null ? undefined : await (await authority).stamp([cosignature], { genTime });
+    const { signature: _unsigned, ...unsigned } = event(BOB, id, [cosignature]);
+    const artifact = {
+      ...unsigned,
+      to,
+      document: { agreement: ref, eventType: 'accepted' },
+      ...(timestamps && { timestamps }),
+    };
     return { ...artifact, signature: signBtpPayload(artifact, keys[BOB]!) };
   };
 
@@ -211,6 +224,30 @@ describe('decryptVerify and cosignatures', () => {
     );
     expect(error).toBeUndefined();
     expect(cosigned?.[0]?.signer).toBe(BOB);
+  });
+
+  it('refuses a statement without its timestamp, or with one dated before it was signed, less the time window', async () => {
+    const signedAt = Date.parse('2026-12-02T09:59:40.000Z');
+    for (const [genTime, why] of [
+      [null, "a cosignature's timestamp is missing"],
+      [new Date(signedAt - 301_000), 'no earlier than'],
+    ] as const) {
+      const { error, cosigned } = await decryptVerify(
+        keys[BOB]!.publicKey,
+        await answerFromBob(ACME, genTime),
+        keys[ACME]!.privateKey,
+      );
+      expect(error?.code).toBe(BTP_ERROR_COSIGNATURE_TIMESTAMP.code);
+      expect(error?.message).toContain(why);
+      expect(cosigned).toBeUndefined();
+    }
+    // Within the window before signedAt, a clock a little behind, it is taken.
+    const { error } = await decryptVerify(
+      keys[BOB]!.publicKey,
+      await answerFromBob(ACME, new Date(signedAt - 299_000)),
+      keys[ACME]!.privateKey,
+    );
+    expect(error).toBeUndefined();
   });
 
   it('refuses rather than skips a statement addressed to the receiver when no key is given', async () => {

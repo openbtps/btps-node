@@ -63,6 +63,12 @@ export const BTPS_FIELD_LIMITS = {
     statementPaddingBucket: 4096,
     // Since 1.2: a cosignature's ciphertext, in base64 characters: a statement with a drawn signature, padded.
     cosignatureCiphertextChars: 262144,
+    // Since 1.2: a signer entry's `name`, and an answer's own `name`, in characters: a legal name.
+    signerName: 200,
+    // Since 1.2: a signer entry's `email`, in characters (RFC 5321's longest usable address). It makes an email signer.
+    signerEmail: 254,
+    // Since 1.2: an RFC 3161 TimeStampToken beside a cosignature, in base64 characters.
+    timestampTokenChars: 16_384,
   },
   // Since 1.2, an identity's key chain: its records, and each key's DER SPKI in base64.
   keyChain: {

@@ -10,6 +10,8 @@ import type { ZodTypeAny } from 'zod';
 import { BTPS_FIELD_LIMITS } from '../constants/limits.js';
 import { DOCUMENT_TYPES } from '../constants/permissions.js';
 import {
+  BtpAgreementDocSchema,
+  BtpAgreementStatementSchema,
   BtpDocumentSchema,
   BtpInvoiceDocSchema,
   BtpInvoiceDocV1_1Schema,
@@ -365,5 +367,85 @@ describe('DOCUMENT_TYPES', () => {
     expect([...BtpDocumentSchema.innerType().optionsMap.keys()].sort()).toEqual(
       [...DOCUMENT_TYPES].sort(),
     );
+  });
+});
+
+describe("an agreement's signers, and an answer's own name", () => {
+  const { signerName, signerEmail } = BTPS_FIELD_LIMITS.agreement;
+  const agreement = (signer: Record<string, unknown>) => ({
+    type: 'agreement',
+    title: 'Home loan agreement',
+    id: 'AGR-1',
+    salt: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
+    issuedAt: '2026-11-01T00:00:00.000Z',
+    body: { format: 'text', content: 'A loan.' },
+    acceptance: { terms: [], signers: [signer], signingOrder: 'any' },
+    originatorSignature: {
+      selector: 'btps1',
+      signature: { algorithmHash: 'sha256', value: 'AA==', fingerprint: 'AA==' },
+    },
+  });
+  const takes = (signer: Record<string, unknown>) =>
+    BtpAgreementDocSchema.safeParse(agreement({ address: 'alice$client.example', ...signer }))
+      .success;
+  // An RFC 5321 address of 64 + 1 + 189 = 254 characters, its domain in labels of at most 63; and one more.
+  const longest = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.eeeeee`;
+  const tooLong = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.eeeeeee`;
+
+  it('names each by address, and optionally its legal name and its email', () => {
+    expect(takes({})).toBe(true);
+    expect(takes({ name: 'Alice Ng' })).toBe(true);
+    expect(takes({ name: 'Alice Ng', email: 'alice.ng+loans@client.example' })).toBe(true);
+    expect(takes({ email: 'alice@client.example' })).toBe(true);
+    expect(takes({ name: 'n'.repeat(signerName) })).toBe(true);
+  });
+
+  it('refuses a name that is empty, too long or not plain text, and anything else on an entry', () => {
+    expect(takes({ name: '' })).toBe(false);
+    expect(takes({ name: 'n'.repeat(signerName + 1) })).toBe(false);
+    expect(takes({ name: '<b>Alice</b>' })).toBe(false);
+    expect(takes({ name: 'Alice\u202eNg' })).toBe(false);
+    expect(takes({ phone: '+61 2 0000 0000' })).toBe(false);
+  });
+
+  it('refuses an email that is not lower case, not an RFC 5321 address, or too long', () => {
+    expect(longest.length).toBe(signerEmail);
+    expect(takes({ email: longest })).toBe(true);
+    expect(takes({ email: tooLong })).toBe(false);
+    for (const email of [
+      'Alice@client.example',
+      'alice@Client.example',
+      'alice',
+      'alice@',
+      '@client.example',
+      'alice@client',
+      'alice..ng@client.example',
+      '.alice@client.example',
+      'alice@-client.example',
+      `${'a'.repeat(65)}@client.example`,
+      'alice ng@client.example',
+      'alice@[203.0.113.7]',
+    ]) {
+      expect(takes({ email }), email).toBe(false);
+    }
+  });
+
+  it("takes an answer's own name by the same rules, and only those", () => {
+    const statement = (more: Record<string, unknown>) =>
+      BtpAgreementStatementSchema.safeParse({
+        agreement: { originator: 'loans$bank.example', id: 'AGR-1', contentSha256: sha256 },
+        terms: [],
+        signer: 'alice$client.example',
+        artifactId: '5d6e7f80-9102-4a3b-8c4d-5e6f708192a3',
+        decision: 'declined',
+        signedAt: '2026-11-02T00:00:00.000Z',
+        ...more,
+      }).success;
+    expect(statement({})).toBe(true);
+    expect(statement({ name: 'Alice Ng' })).toBe(true);
+    expect(statement({ name: 'n'.repeat(signerName) })).toBe(true);
+    expect(statement({ name: 'n'.repeat(signerName + 1) })).toBe(false);
+    expect(statement({ name: '' })).toBe(false);
+    expect(statement({ name: 'Alice\u0007' })).toBe(false);
   });
 });
