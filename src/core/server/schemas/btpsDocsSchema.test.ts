@@ -371,7 +371,8 @@ describe('DOCUMENT_TYPES', () => {
 });
 
 describe("an agreement's signers, and an answer's own name", () => {
-  const { signerName, signerEmail } = BTPS_FIELD_LIMITS.agreement;
+  const { signerEmail } = BTPS_FIELD_LIMITS.agreement;
+  const signerName = BTPS_FIELD_LIMITS.signature.text;
   const agreement = (signer: Record<string, unknown>) => ({
     type: 'agreement',
     title: 'Home loan agreement',

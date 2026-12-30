@@ -953,8 +953,8 @@ function signatoryCases(v12) {
       {
         ...strokes([...Array.from({ length: 3 }, () => stroke(512)), stroke(512)]),
         signatory: {
-          name: 'x'.repeat(100),
-          title: 'x'.repeat(100),
+          name: 'x'.repeat(200),
+          title: 'x'.repeat(200),
           visualSignature: { type: 'drawn', strokes: Array.from({ length: 4 }, () => stroke(512)) },
         },
       },
@@ -992,7 +992,7 @@ function signatoryCases(v12) {
       strokes(Array.from({ length: 5 }, () => stroke(410))),
       'at most 2048 points in all',
     ),
-    refuseLetter('letter-signatory-name-one-over', letter({ name: 'x'.repeat(101) }), 'a name is at most 100 characters'),
+    refuseLetter('letter-signatory-name-one-over', letter({ name: 'x'.repeat(201) }), 'a name is at most 200 characters'),
     refuseLetter('letter-signatory-name-with-markup', letter({ name: '<b>Jo</b>' }), 'a name is plain text'),
     refuseLetter(
       'letter-signatory-name-reads-backwards',

@@ -277,14 +277,10 @@ const signatureText = z
   .refine(isPlainText, 'must be plain text');
 
 /**
- * Since 1.2: a signer's legal name, on its entry in an agreement or in its own answer: plain text, as a
- * signatory's name is, of 1 to `agreement.signerName` characters.
+ * Since 1.2: a signer's legal name, on its entry in an agreement or in its own answer: the same text, and the
+ * same limit (`signature.text`), as a signatory's name and a typed signature.
  */
-const signerName = z
-  .string()
-  .min(1)
-  .max(agreement.signerName)
-  .refine(isPlainText, 'a signer name is plain text');
+const signerName = signatureText;
 
 // RFC 5321's Mailbox, as a domain name only: a dot-atom local part of at most 64 characters, then the domain's labels.
 const MAILBOX =
