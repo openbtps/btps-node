@@ -13,8 +13,10 @@
 // answer out of turn is refused, each in turn is taken, and the bank tells
 // both it is complete, forwarding every cosignature unchanged, which each
 // signer opens to exactly what was signed. Either party then builds the
-// evidence bundle, which checks offline, from the command line too, and with
-// a trusted timestamp on a cosignature.
+// evidence bundle, which checks offline, from the command line too, with the
+// trusted timestamp each cosignature travelled with. Since 1.2 every
+// cosignature travels with its RFC 3161 token, which the answering provider
+// asks an authority for before sending, and which every server checks.
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'child_process';
@@ -31,11 +33,15 @@ import {
 } from '../../src/core/trust/evidence.js';
 import { timestampRequest, timestampTokenOf } from '../../src/core/trust/timestamps.js';
 import { agreementOrderCheck } from '../../src/server/libs/agreementOrderCheck.js';
-import { BTP_ERROR_AGREEMENT_ORDER } from '../../src/core/error/index.js';
+import {
+  BTP_ERROR_AGREEMENT_ORDER,
+  BTP_ERROR_COSIGNATURE_TIMESTAMP,
+} from '../../src/core/error/index.js';
 import type {
   BTPAgreementAnswers,
   BTPAgreementStatement,
   BTPCosignature,
+  BTPCosignatureTimestamp,
 } from '../../src/core/trust/types.js';
 import type { BTPTransporterArtifact } from '../../src/core/server/types.js';
 import type { MiddlewareDefinition } from '../../src/server/types.js';
@@ -70,8 +76,11 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
   const answered: BTPAgreementAnswers['answered'] = [];
   const cosignatures: BTPCosignature[] = [];
   const statements: BTPAgreementStatement[] = [];
+  const timestamps: BTPCosignatureTimestamp[] = [];
+  let authority: Awaited<ReturnType<typeof startTimestampAuthority>>;
 
   beforeAll(async () => {
+    authority = await startTimestampAuthority('Test TSA');
     bankHost = await startProvider('bank.test');
     clientHost = await startProvider('client.test');
     bank = await addUser(bankHost, 'loans');
@@ -122,7 +131,12 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
     clientHost.stop();
   });
 
-  const answer = async (signer: User, previous?: string, signedBy: User = signer) => {
+  const answer = async (
+    signer: User,
+    previous?: string,
+    signedBy: User = signer,
+    stamped = true,
+  ) => {
     const copy = [...copies.values()].find((sent) => sent.to === signer.identity)!;
     const viewed = new Date().toISOString();
     const id = randomUUID();
@@ -154,6 +168,13 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
       })),
       by: { selector: signer.selector, pemFiles: signedBy.keys },
     });
+    // Its provider asks the authority for the cosignature's token before it sends it: only its SHA-256 leaves.
+    expect((await timestampRequest(cosignature)).length).toBeGreaterThan(0);
+    const sha256 = cosignatureSha256(cosignature);
+    const timestamp = {
+      cosignatureSha256: sha256,
+      token: await timestampTokenOf(await authority.respond(sha256)),
+    };
     const event = await artifactFrom(
       signer,
       bank.identity,
@@ -165,9 +186,16 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
         eventType: 'accepted',
         agreement: agreementRef(agreement, bank.identity),
       },
-      { extra: { id, relatesTo: copy.id, cosignatures: [cosignature] } },
+      {
+        extra: {
+          id,
+          relatesTo: copy.id,
+          cosignatures: [cosignature],
+          ...(stamped && { timestamps: [timestamp] }),
+        },
+      },
     );
-    return { cosignature, statement, response: (await deliver(event)).response };
+    return { cosignature, statement, timestamp, response: (await deliver(event)).response };
   };
 
   it('sends each signer its copy, under the send:agreement it granted', async () => {
@@ -193,6 +221,16 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
     expect(response?.status).toMatchObject({ ok: false });
   });
 
+  it('refuses an answer without its timestamp, in flight, without opening it', async () => {
+    const { response } = await answer(alice, undefined, alice, false);
+
+    expect(response?.status).toMatchObject({
+      ok: false,
+      code: 400,
+      error: BTP_ERROR_COSIGNATURE_TIMESTAMP.code,
+    });
+  });
+
   it('refuses an answer out of turn, in flight, without opening it', async () => {
     const { response } = await answer(sam);
 
@@ -208,6 +246,7 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
     expect(first.response?.status).toMatchObject({ ok: true, code: 200 });
     cosignatures.push(first.cosignature);
     statements.push(first.statement);
+    timestamps.push(first.timestamp);
     answered.push({
       signer: alice.identity,
       decision: 'accepted',
@@ -218,6 +257,7 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
     expect(second.response?.status).toMatchObject({ ok: true, code: 200 });
     cosignatures.push(second.cosignature);
     statements.push(second.statement);
+    timestamps.push(second.timestamp);
     answered.push({
       signer: sam.identity,
       decision: 'accepted',
@@ -231,28 +271,43 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
     });
   });
 
-  it('tells each signer the agreement is complete, forwarding every cosignature, which each opens to what was signed', async () => {
-    for (const signer of [alice, sam]) {
-      const id = randomUUID();
-      const complete = await artifactFrom(
-        bank,
-        signer.identity,
-        'BTPS_EVENT',
-        {
-          type: 'agreement_event',
+  const completeFor = async (signer: User, forwarded: BTPCosignatureTimestamp[]) => {
+    const id = randomUUID();
+    return artifactFrom(
+      bank,
+      signer.identity,
+      'BTPS_EVENT',
+      {
+        type: 'agreement_event',
+        id,
+        occurredAt: new Date().toISOString(),
+        eventType: 'agreement_complete',
+        agreement: agreementRef(agreement, bank.identity),
+      },
+      {
+        extra: {
           id,
-          occurredAt: new Date().toISOString(),
-          eventType: 'agreement_complete',
-          agreement: agreementRef(agreement, bank.identity),
+          relatesTo: [...copies.keys()].find((k) => copies.get(k)?.to === signer.identity),
+          cosignatures,
+          timestamps: forwarded,
         },
-        {
-          extra: {
-            id,
-            relatesTo: [...copies.keys()].find((k) => copies.get(k)?.to === signer.identity),
-            cosignatures,
-          },
-        },
-      );
+      },
+    );
+  };
+
+  it('refuses a forward missing one of the timestamps it received', async () => {
+    const complete = await completeFor(alice, timestamps.slice(0, 1));
+    clientHost.trustStore.remember(copies.get(complete.relatesTo!)!);
+    expect((await deliver(complete)).response?.status).toMatchObject({
+      ok: false,
+      error: BTP_ERROR_COSIGNATURE_TIMESTAMP.code,
+    });
+  });
+
+  it('tells each signer the agreement is complete, forwarding every cosignature and its timestamp, which each opens to what was signed', async () => {
+    for (const signer of [alice, sam]) {
+      // Each token exactly as it was received.
+      const complete = await completeFor(signer, timestamps);
       clientHost.trustStore.remember(copies.get(complete.relatesTo!)!);
       expect((await deliver(complete)).response?.status).toMatchObject({ ok: true, code: 200 });
 
@@ -269,8 +324,9 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
     let bundle: BTPEvidenceBundle;
 
     beforeAll(() => {
+      // Every token that travelled beside the cosignatures, as received.
       bundle = buildEvidenceBundle(
-        { originator: bank.identity, agreement, cosignatures, statements },
+        { originator: bank.identity, agreement, cosignatures, statements, timestamps },
         keyOf,
       );
     });
@@ -320,33 +376,29 @@ describe('journey: an agreement, signed in turn, and its evidence', () => {
       ] as const) {
         const result = run(write(file, value));
         expect(result.status, result.output).toBe(status);
+        // Each token's authority, by its certificate's subject.
+        if (status === 0)
+          expect(result.output).toContain('by CN=Test TSA: over this statement yes');
       }
       fs.rmSync(dir, { recursive: true, force: true });
     });
 
-    it('reports a trusted timestamp on a cosignature, and leaves complete as it was', async () => {
-      const authority = await startTimestampAuthority('Test TSA');
-      const [first] = cosignatures;
-      const request = await timestampRequest(first!);
-      expect(request.length).toBeGreaterThan(0);
-      const token = await timestampTokenOf(await authority.respond(cosignatureSha256(first!)));
-      const stamped = {
-        ...bundle,
-        timestamps: [{ cosignatureSha256: cosignatureSha256(first!), token }],
-      };
-
-      const facts = await verifyEvidenceBundle(stamped, {
+    it('reports the trusted timestamp each cosignature travelled with, and leaves complete as it was', async () => {
+      expect(bundle.timestamps).toEqual(timestamps);
+      const facts = await verifyEvidenceBundle(bundle, {
         trustedTimestampRoots: [authority.rootPem],
       });
 
       expect(facts.complete).toBe(true);
-      expect(facts.statements[0]?.timestamp).toMatchObject({
-        imprintMatches: true,
-        signatureValid: true,
-        timestampingKeyUsage: true,
-        trusted: true,
-      });
-      expect(facts.statements[1]?.timestamp).toBeUndefined();
+      for (const statement of facts.statements) {
+        expect(statement.timestamp).toMatchObject({
+          imprintMatches: true,
+          signatureValid: true,
+          timestampingKeyUsage: true,
+          authority: 'CN=Test TSA',
+          trusted: true,
+        });
+      }
     });
   });
 });
