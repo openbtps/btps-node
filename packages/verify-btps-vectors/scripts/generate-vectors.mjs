@@ -28,8 +28,10 @@ import {
   addresses,
   agreements,
   boundViewChecks,
+  agreementCosignatureTimestamps,
   agreementKeyChains,
   agreementTimestamps,
+  testAuthority,
   details,
   deviceKeyProof,
   documents,
@@ -278,8 +280,11 @@ const agreementSet = agreements({
   device: newKeyPair(),
   operator: newKeyPair(),
 });
-// Timestamped bundles: a test authority, made at generation, signs real RFC 3161 tokens.
-agreementSet.bundles.push(...(await agreementTimestamps(agreementSet)));
+// A test authority, made at generation, signs real RFC 3161 tokens: for timestamped bundles, and,
+// since 1.2, beside every cosignature an artifact carries, with the receipt cases for them.
+const authority = await testAuthority();
+agreementSet.bundles.push(...(await agreementTimestamps(agreementSet, authority)));
+await agreementCosignatureTimestamps(agreementSet, authority);
 // Key chain bundles: the bank and the guarantor rotate to keys made here, and the
 // guarantor's operator, with a key made here too, answers for its chain; so does a
 // forger, with a key of its own.
