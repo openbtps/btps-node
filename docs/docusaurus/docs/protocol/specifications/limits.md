@@ -211,6 +211,8 @@ its signatory's and its BoundView's included, and these:
 | Field                                                        |                           Limit |
 | ------------------------------------------------------------ | ------------------------------: |
 | `acceptance.signers`                                         |                         1 to 20 |
+| a signer entry's `name`, and a statement's `name`            |               1 to 200 characters |
+| a signer entry's `email`                                     |                  254 characters |
 | `acceptance.terms`                                           | one for each attachment at most |
 | a statement's `viewedFrom.userAgent`, `signedFrom.userAgent` |                             256 |
 | a statement's `viewedFrom.device.id`, `signedFrom.device.id` |                             128 |
@@ -219,11 +221,15 @@ its signatory's and its BoundView's included, and these:
 | a cosignature's encrypted statement, padded to a multiple of |                4,096 characters |
 | a cosignature's `ciphertext` (base64)                        |              262,144 characters |
 | a cosignature's `recipients`                                 |                         1 to 21 |
+| a timestamp's `token` (base64)                               |               16,384 characters |
+| an artifact's `timestamps`                                   |       exactly one per cosignature |
 
 An agreement's terms are its attachments, so they are held to the same number:
 20, or more where its receiver takes more ([Attachments](#attachments)).
 
 Since 1.2, a cosignature's statement is padded with `0`s to a multiple of 4,096 characters before it is encrypted, so its length does not tell an acceptance from a decline. A receiver refuses a statement whose padding is not exactly that. The ciphertext limit leaves room for a statement with a drawn signature, padded: a cosignature carries a statement, never a document. A cosignature's `recipients` include its signer and the agreement's originator, each identity once (compared without case), so there are at most 21 (the 20 signers and an originator that does not sign). See [Cosignatures](./transporter-artifact.md#cosignatures).
+
+Since 1.2, a signer entry's `name` and a statement's `name` are plain text, and an entry's `email` is an RFC 5321 address in lower case. Every cosignature has one timestamp token beside it, and there is none for anything else. See [Timestamps](./transporter-artifact.md#timestamps).
 
 ## Lists and records
 
@@ -264,6 +270,7 @@ Since 1.2, the lists that trust permissions, details refresh and agreements add.
 | a details artifact's `details` (at least one)                           |       8 |
 | an agreement's `acceptance.signers`                                     |      20 |
 | a `BTPS_EVENT`'s `cosignatures`                                         | 1 to 20 |
+| a `BTPS_EVENT`'s `timestamps` (one for each cosignature)                | 1 to 20 |
 | an evidence bundle's `cosignatures`                                     |      20 |
 | an evidence bundle's `statements`                                       |      20 |
 | an evidence bundle's `keys` (up to four for each signer, plus two more) |      82 |
@@ -397,6 +404,9 @@ BTPS_FIELD_LIMITS.lineItems.rows; // 10000
 BTPS_FIELD_LIMITS.lineItems.cell; // 1000, since 1.2
 BTPS_FIELD_LIMITS.agreement.statementPaddingBucket; // 4096, since 1.2
 BTPS_FIELD_LIMITS.agreement.cosignatureCiphertextChars; // 262144, since 1.2
+BTPS_FIELD_LIMITS.agreement.signerName; // 200, since 1.2
+BTPS_FIELD_LIMITS.agreement.signerEmail; // 254, since 1.2
+BTPS_FIELD_LIMITS.agreement.timestampTokenChars; // 16384, since 1.2
 BTPS_FIELD_LIMITS.documentAttachments; // { standard: 20, ceiling: 1000 }, since 1.2
 BTPS_FIELD_LIMITS.boundView.json; // 1572864 bytes (1.5 MiB), since 1.2
 BTPS_FIELD_LIMITS.boundView.pageHeight; // 40000, since 1.2

@@ -78,12 +78,32 @@ describe("an agreement's answer, sent by a device", () => {
         actionType,
         to: 'loans$bank.example',
         document: answer,
-        options: { relatesTo: 'agreement-copy', cosignatures },
+        options: {
+          relatesTo: 'agreement-copy',
+          cosignatures,
+          timestamps: cosignatures.map((one) => stamp(cosignatureSha256(one as never))),
+        },
       }).success;
 
     expect(command('event.send', [own])).toBe(true);
     expect(command('event.send', forwarded)).toBe(true);
     expect(command('artifact.send', [own])).toBe(false);
+  });
+
+  it('refuses cosignatures without one timestamp token for each', async () => {
+    const own = await cosignatureOf('alice$client.example');
+    const other = await cosignatureOf('sam$client.example');
+    const command = (options: Record<string, unknown>) =>
+      BtpsAgentCommandCallSchema.safeParse({
+        actionType: 'event.send',
+        to: 'loans$bank.example',
+        document: answer,
+        options: { relatesTo: 'agreement-copy', ...options },
+      }).success;
+    expect(command({ cosignatures: [own] })).toBe(false);
+    expect(
+      command({ cosignatures: [own, other], timestamps: [stamp(cosignatureSha256(own))] }),
+    ).toBe(false);
   });
 
   it('carries a timestamp token beside each cosignature, on event.send and beside cosignatures only', async () => {

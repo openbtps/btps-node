@@ -215,6 +215,17 @@ export const BtpsAgentCommandCallSchema = BtpsAgentCommandSchema.refine(
       path: ['options', 'timestamps'],
     },
   )
+  .refine(
+    (data) =>
+      data.options?.cosignatures === undefined ||
+      data.options.timestamps?.length === data.options.cosignatures.length,
+    {
+      // Since 1.2: a receiving server refuses cosignatures without their tokens (BTP_ERROR_COSIGNATURE_TIMESTAMP).
+      message:
+        'options.cosignatures travel with options.timestamps, one token for each cosignature',
+      path: ['options', 'timestamps'],
+    },
+  )
   .refine((data) => data.options?.syncOf === undefined || data.actionType === 'artifact.send', {
     message: 'options.syncOf is only on artifact.send',
     path: ['options', 'syncOf'],

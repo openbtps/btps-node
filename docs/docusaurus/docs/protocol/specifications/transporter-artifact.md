@@ -85,6 +85,7 @@ An invoice sent from Alice's phone, through her provider, under a trust with per
 - **permissions**, **entityType**, **given**, **change**, **granted**, **documentType**: Since 1.2, trust permissions (see [Trust permissions](#trust-permissions))
 - **renews**: Since 1.2, on a `TRUST_REQ` only: the request id of the trust its sender ended and asks for again (see [Renewing a trust](#renewing-a-trust))
 - **cosignatures**: Since 1.2, on a `BTPS_EVENT` in a `1.2.0` artifact only: an agreement's signed statements, outside the encrypted document, which every server checks on receipt (see [Cosignatures](#cosignatures))
+- **timestamps**: Since 1.2, beside `cosignatures` only, and required with them: one RFC 3161 timestamp token for each cosignature, which every server checks on receipt (see [Timestamps](#timestamps))
 
 ## Trust permissions
 
@@ -847,7 +848,11 @@ This one is from the golden vectors (`agreements.vectors.json`), with its origin
 
 Its `contentSha256`, as `agreementContentSha256` gives it, is `85aa77265b21d30739eb1aa19e17db6fc832f674319c763ed7ce8de5fc2d53bf`, and its one term is its attachment's `sha256`.
 
-- **`acceptance.signers`**: who accepts it, 1 to 20 BTPS addresses, each once, letters compared without case. The originator may be one of them, for example a bank that countersigns. It is signed content, so the list cannot change after sending.
+- **`acceptance.signers`**: who accepts it, 1 to 20 entries, each address once, letters compared without case. The originator may be one of them, for example a bank that countersigns. It is signed content, so the list cannot change after sending. Each entry is `{ address, name?, email? }` and has no other field:
+  - **`address`** (required): the signer's BTPS address.
+  - **`name`** (since 1.2, optional): the signer's legal name, plain text as a signatory's name is, 1 to 200 characters (`BTPS_FIELD_LIMITS.agreement.signerName`).
+  - **`email`** (since 1.2, optional): the signer's email, in RFC 5321's shape (a dot-atom local part of at most 64 characters, then a domain name), in lower case, at most 254 characters (`BTPS_FIELD_LIMITS.agreement.signerEmail`).
+  - **An email signer** is a signer whose entry has an `email`: one who signs through a guest address made for it from that email. Its statement, accepted or declined, carries its own `name`, and it is shown by its legal name, its guest address and its email. Both `name` and `email` are signed by the originator with the rest.
 - **`acceptance.signingOrder`**: `sequential`, where the signers answer in list order, or `any`.
 - **`acceptance.terms`**: the SHA-256 of each attachment that is a term of the agreement, each once, and each the `sha256` of one of its attachments. It may be empty: an acceptance always covers the whole signed content, and `terms` only names which attached documents are the contract. Since the terms are attachments, they are held to the same number ([Attachments](./limits.md#attachments)).
 - **`acceptance.by`** (optional): the deadline. A signer's answer is signed no later than it.
@@ -883,9 +888,10 @@ Its `contentSha256`, as `agreementContentSha256` gives it, is `85aa77265b21d3073
 }
 ```
 
-This is Sam's answer to the agreement above, after Alice's: its `agreement` is that agreement's, and `previous` is the `cosignatureSha256` of Alice's cosignature, shown in [Cosignatures](#cosignatures). Each field after `previous` is optional. A `declined` statement may carry `viewedAt`, `viewedFrom` and `signedFrom`, never `visualSignature` or `consent`.
+This is Sam's answer to the agreement above, after Alice's: its `agreement` is that agreement's, and `previous` is the `cosignatureSha256` of Alice's cosignature, shown in [Cosignatures](#cosignatures). Each field after `previous` is optional, and so is `name`, which Sam's statement leaves out: his entry has no `email`. A `declined` statement may carry `viewedAt`, `viewedFrom` and `signedFrom`, never `visualSignature` or `consent`.
 
 - **`signer`** is the signer's address, compared without case, as every address is.
+- **`name`** (since 1.2): the signer's own legal name, plain text of 1 to 200 characters. Required in an email signer's statement (one whose entry in `acceptance.signers` has an `email`), accepted or declined; optional in any other. No server can read a statement, so the originator's platform holds an email signer to it (`agreementStatementProblem`: "an email signer's statement carries its name").
 - **`artifactId`** (since 1.2, required): the `id` of the artifact that first delivers the statement, the signer's answer. For a statement signed on a device, it is the id of the device's delegated artifact. Its cosignature names the same id, so the statement cannot be moved into another artifact.
 - **`terms`** repeats the agreement's `acceptance.terms` exactly, in the same order. **`decision`** is `accepted` or `declined`. **`signedAt`** is the signer's own signed time, which the deadline is checked against.
 - **`previous`**, in a `sequential` agreement only, on every statement after the first: the SHA-256 of the cosignature before it (`cosignatureSha256`, see [The chain](#the-chain)).
@@ -914,7 +920,7 @@ This is Sam's answer to the agreement above, after Alice's: its `agreement` is t
 
 - **A context is the signer's platform's observation**, not cryptographic proof of location or device: the platform saw the request, and a browser reports what it reports. How much is known, and how accurately, is the platform's responsibility: a web browser may give only a user agent (some browsers expose the OS and model through User-Agent Client Hints), and a native app can give its OS, version, model and its registered device id. BTPS only carries the fields. Both contexts are inside the statement, so the signer's signature covers them and they cannot be changed afterwards. They travel into the evidence bundle and to every party the statement is forwarded to. A statement without them stays valid.
 - **Privacy.** An IP address and device details are personal information in many jurisdictions. A platform that records them should tell the signer before it signs, for example in the disclosure `consent.disclosureSha256` names, that they are recorded and shared with the agreement's parties. Every field is optional, so a platform may leave them out.
-- **How it is signed and carried**: the statement is never sent on its own. Its [cosignature](#cosignatures) encrypts it once to the originator and every signer, and the signer signs the cosignature over that ciphertext and the statement's SHA-256, by its identity key or on a device. Every BTPS server on the way checks that signature on receipt, without decrypting.
+- **How it is signed and carried**: the statement is never sent on its own. Its [cosignature](#cosignatures) encrypts it once to the originator and every signer, and the signer signs the cosignature over that ciphertext and the statement's SHA-256, by its identity key or on a device. The cosignature travels with an RFC 3161 token over its SHA-256 ([Timestamps](#timestamps)). Every BTPS server on the way checks that signature and that token on receipt, without decrypting.
 - **An answer is final.** A statement is never withdrawn; a change is a new agreement.
 
 Each document type's limits are on [Limits](./limits.md#document-fields).
@@ -1061,14 +1067,14 @@ Answering that question is required of every trust store (`isKnownArtifact`, see
 
 Since 1.2, in a `1.2.0` artifact only, a `BTPS_EVENT` may carry an agreement's answer instead of an invoice's lifecycle event: `type` is `agreement_event`, and every one names its agreement, `{ originator, id, contentSha256 }`.
 
-The event names what happened. The signed statements are not in it: they travel on the artifact's envelope, as its `cosignatures` (see [Cosignatures](#cosignatures)).
+The event names what happened. The signed statements are not in it: they travel on the artifact's envelope, as its `cosignatures` (see [Cosignatures](#cosignatures)), each with its timestamp token beside it, in `timestamps` (see [Timestamps](#timestamps)).
 
-| `eventType`          | From                        | The event carries                   | The artifact's `cosignatures` carry                                  |
-| -------------------- | --------------------------- | ----------------------------------- | -------------------------------------------------------------------- |
-| `accepted`           | a signer, to the originator | the agreement it answers            | exactly the signer's own, whose statement's `decision` is `accepted` |
-| `declined`           | a signer, to the originator | the agreement, and an optional note | exactly the signer's own, whose statement's `decision` is `declined` |
-| `agreement_progress` | the originator, to a signer | the agreement                       | the cosignatures so far, in order, before a sequential signer's turn |
-| `agreement_complete` | the originator, to a signer | the agreement                       | every cosignature, in order, once all have answered                  |
+| `eventType`          | From                        | The event carries                   | The artifact's `cosignatures` carry                                  | Its `timestamps` carry                                     |
+| -------------------- | --------------------------- | ----------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `accepted`           | a signer, to the originator | the agreement it answers            | exactly the signer's own, whose statement's `decision` is `accepted` | that cosignature's token, which the signer's provider got  |
+| `declined`           | a signer, to the originator | the agreement, and an optional note | exactly the signer's own, whose statement's `decision` is `declined` | that cosignature's token, which the signer's provider got  |
+| `agreement_progress` | the originator, to a signer | the agreement                       | the cosignatures so far, in order, before a sequential signer's turn | each one's token, exactly as received                      |
+| `agreement_complete` | the originator, to a signer | the agreement                       | every cosignature, in order, once all have answered                  | every token, exactly as received                           |
 
 Alice's answer to the agreement above, the first in its order, opened. It is the golden vectors' `accepted` event:
 
@@ -1088,7 +1094,8 @@ Alice's answer to the agreement above, the first in its order, opened. It is the
 
 Its statement is in the cosignature its artifact carries, shown whole in [Cosignatures](#cosignatures). An event that carries `statement` or `statements` is refused (`BTP_ERROR_VALIDATION`).
 
-- **Forwarding carries cosignatures only**, at most one for each of at most 20 signers, in order and unchanged, never the agreement again: each signer already has its own copy. The originator may forward its own cosignature with the others, when it is a signer too. Whether and when to send `agreement_progress` and `agreement_complete` is the originator's choice; from the cosignatures, the signer's platform assembles the evidence bundle.
+- **Forwarding carries cosignatures and their tokens only**, at most one cosignature for each of at most 20 signers, in order and unchanged, each with its token exactly as received, never the agreement again: each signer already has its own copy. The originator may forward its own cosignature with the others, when it is a signer too, with the token it got for it. Whether and when to send `agreement_progress` and `agreement_complete` is the originator's choice; from the cosignatures and their tokens, the signer's platform assembles the evidence bundle.
+- **Every party's evidence is the same.** `agreement_complete` gives every signer every cosignature, so every statement (an email signer's own signed name included), and every token. Once an agreement is complete, the evidence bundle any party builds holds the same agreement, cosignatures, statements and tokens, on any provider. What only one copy knows, such as when this party sent or received each statement (`arrivals`), is that party's own, and stays outside the shared part.
 - **`relatesTo`** names the signer's own copy of the agreement, as an invoice's event names its invoice, and the event travels over the trust between the two, as any event does.
 - **The event is consistent with itself, which the server checks:** its `id` is the artifact's `id`, and its agreement's `originator` is the artifact's `from` or `to`. These read only the artifact, so they are structure: a readable event is refused on arrival, and an encrypted one by `decryptVerify` once opened. `decryptVerify` also refuses an event whose cosignatures name another agreement than the event does (`BTP_ERROR_SIG_VERIFICATION`).
 - **An answer is final.** A `withdrawn` names a proposal only, so it can never name an `accepted` or `declined`. A change is a new agreement.
@@ -1114,27 +1121,31 @@ Its statement is in the cosignature its artifact carries, shown whole in [Cosign
   }
   ```
 
-- **The statement, once opened.** `decryptVerify` opens the answer's cosignature and gives its statement in `cosigned` (see [What the receiver checks](#what-the-receiver-checks)). What needs the opened statement the platform checks with `agreementStatementProblem` from `@btps/sdk/trust`, given the event, its cosignature and that statement, and the cosignatures already taken with their statements: its `decision` is the event's `eventType`, it names this agreement (its originator, id and `contentSha256` as its copy has them) and its terms exactly, it is its sender's own, it was signed no later than `acceptance.by`, and `previous` is the `cosignatureSha256` of the last answer taken, or none for the first, in a `sequential` agreement, and absent in an `any` one (`agreementOrderProblem`). A platform holding the originator's key (a managed key) can open the answer in its own middleware and refuse it in flight too. When the user holds the key, the platform checks it once the user's device has opened it, and answers the sender afterwards with a BTPS event. Signatures are not part of this check: the server checked each cosignature's on receipt. The rules of the statement's own fields (`visualSignature` and `consent` on an acceptance only, `viewedFrom` only with `viewedAt`, `consent.at` and `viewedAt` no later than `signedAt`, each signing context's limits) are structure, not part of this check either: `decryptVerify` refuses a statement that breaks them when it opens it, with `BTP_ERROR_SIG_VERIFICATION` ("its statement is not in its one form"). No server can read a statement, so none refuses it on arrival.
+- **The statement, once opened.** `decryptVerify` opens the answer's cosignature and gives its statement in `cosigned` (see [What the receiver checks](#what-the-receiver-checks)). What needs the opened statement the platform checks with `agreementStatementProblem` from `@btps/sdk/trust`, given the event, its cosignature and that statement, and the cosignatures already taken with their statements: its `decision` is the event's `eventType`, it names this agreement (its originator, id and `contentSha256` as its copy has them) and its terms exactly, it is its sender's own, it was signed no later than `acceptance.by`, since 1.2 an email signer's carries its `name`, and `previous` is the `cosignatureSha256` of the last answer taken, or none for the first, in a `sequential` agreement, and absent in an `any` one (`agreementOrderProblem`). A platform holding the originator's key (a managed key) can open the answer in its own middleware and refuse it in flight too. When the user holds the key, the platform checks it once the user's device has opened it, and answers the sender afterwards with a BTPS event. Signatures and tokens are not part of this check: the server checked each cosignature's, and each token, on receipt. The rules of the statement's own fields (`visualSignature` and `consent` on an acceptance only, `viewedFrom` only with `viewedAt`, `consent.at` and `viewedAt` no later than `signedAt`, each signing context's limits) are structure, not part of this check either: `decryptVerify` refuses a statement that breaks them when it opens it, with `BTP_ERROR_SIG_VERIFICATION` ("its statement is not in its one form"). No server can read a statement, so none refuses it on arrival.
 
 #### Cosignatures
 
-Since 1.2, in a `1.2.0` artifact only. BTPS signs everything the same way: it encrypts the document, signs the artifact over the ciphertext, and every receiving server checks the signature before anything is decrypted (`signEncrypt`, `decryptVerify`). An agreement's statements are signed the same way, as **cosignatures**. It is the signer's statement, encrypted once to every party, and signed over that ciphertext. It travels on the event's envelope, so every BTPS server on the way checks its signature on receipt, without decrypting. Who signed, and in what order, is readable. What each signer said is encrypted.
+Since 1.2, in a `1.2.0` artifact only. BTPS signs everything the same way: it encrypts the document, signs the artifact over the ciphertext, and every receiving server checks the signature before anything is decrypted (`signEncrypt`, `decryptVerify`). An agreement's statements are signed the same way, as **cosignatures**. It is the signer's statement, encrypted once to every party, and signed over that ciphertext. It travels on the event's envelope, so every BTPS server on the way checks its signature on receipt, without decrypting. Since 1.2, each cosignature travels with an RFC 3161 timestamp token beside it ([Timestamps](#timestamps)), checked on receipt the same way. Who signed, and in what order, is readable. What each signer said is encrypted.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant A as Alice's platform
+    participant T as Timestamp authority
     participant BS as Bank's BTPS server
     participant B as Bank's platform
     participant SS as Sam's BTPS server
     participant S as Sam's platform
     A->>A: cosign: encrypt the statement once to the bank, Alice and Sam, then sign
-    A->>BS: BTPS_EVENT accepted, carrying Alice's cosignature
+    A->>T: timestampRequest: only the cosignature's SHA-256
+    T-->>A: RFC 3161 reply, and timestampTokenOf gives the token
+    A->>BS: BTPS_EVENT accepted, carrying Alice's cosignature and its token
     BS->>BS: cosignaturesProblem: Alice's signature, without decrypting
+    BS->>BS: cosignatureTimestampsProblem: her token, without decrypting
     BS-->>A: 200
-    B->>B: decryptVerify: opens Alice's statement (cosigned)
-    B->>SS: BTPS_EVENT agreement_progress, carrying Alice's cosignature unchanged
-    SS->>SS: cosignaturesProblem: the same signature, checked again
+    B->>B: decryptVerify: opens Alice's statement (cosigned), and holds her token to its signedAt
+    B->>SS: BTPS_EVENT agreement_progress, carrying Alice's cosignature and token unchanged
+    SS->>SS: cosignaturesProblem and cosignatureTimestampsProblem: checked again
     S->>S: decryptVerify: opens Alice's statement, as one of its recipients
 ```
 
@@ -1143,6 +1154,7 @@ sequenceDiagram
 - An agreement's answer (`accepted`, `declined`) carries exactly its own signer's cosignature.
 - The originator's forwards (`agreement_progress`, `agreement_complete`) carry the cosignatures they forward, in order and unchanged. The originator may carry its own too, when it is also a signer.
 - Anywhere else, `cosignatures` is refused (`BTP_ERROR_VALIDATION`): on another artifact type, in a `1.1.0` artifact, or as an empty list.
+- Wherever they travel, `timestamps` travels beside them, one token for each ([Timestamps](#timestamps)).
 
 Alice's cosignature on her answer, as it travels. It is the golden vectors' `cosignatureSha256` case, the same one their `cosignatures` case `answer-carrying-its-own` carries:
 
@@ -1253,6 +1265,8 @@ Every BTPS server checks an arriving artifact's cosignatures in its signature st
 - **Who carries what:** an artifact from anyone but the document's originator carries only its own signer's cosignature, whose `artifactId` is that artifact's `id`. The originator may carry any, its own among them.
 - **A device's:** its delegation is its delegator's, a self-delegation (signed by the signer itself) carries an attestation, any attestation is its attestor's, the delegated artifact came from the signer and is signed by the device, and so is the cosignature. The delegated artifact's `id` is the cosignature's `artifactId`: that stops a stolen device key from pairing a fresh statement with an older delegated artifact.
 
+Then, since 1.2, it checks the timestamp token beside each cosignature (`cosignatureTimestampsProblem`), and refuses with `BTP_ERROR_COSIGNATURE_TIMESTAMP` (400): see [What every server checks of a token](#what-every-server-checks-of-a-token).
+
 The server checks no order between answers: that is the originator's platform's, with `agreementOrderCheck` ([Agreement events](#agreement-events)).
 
 ##### What the receiver checks
@@ -1265,9 +1279,60 @@ The server checks no order between answers: that is the originator's platform's,
 - its padding is exactly what `cosignedStatementText` writes: `0`s up to the next multiple of 4,096 characters;
 - the statement's `agreement`, `signer`, `artifactId` and `previous` are the cosignature's `ref`, `signer`, `artifactId` and `previous`.
 
-It returns the statements in `cosigned`, by position: the opened statement, or `null` where the receiver is not a recipient. A cosignature for the receiver that does not hold, or one that names another document, is refused with `BTP_ERROR_SIG_VERIFICATION` and no payload. A statement addressed to the receiver is never skipped: when the artifact carries a cosignature for the receiver and no receiver key is given, it is refused the same way. With none for the receiver, no key is needed.
+It returns the statements in `cosigned`, by position: the opened statement, or `null` where the receiver is not a recipient. A cosignature for the receiver that does not hold, or one that names another document, is refused with `BTP_ERROR_SIG_VERIFICATION` and no payload. Since 1.2, each statement it opens must have its cosignature's token beside it, dated no earlier than the statement's `signedAt` less 300 seconds (`statementTimestampProblem`); otherwise it is refused with `BTP_ERROR_COSIGNATURE_TIMESTAMP` and no payload. A statement addressed to the receiver is never skipped: when the artifact carries a cosignature for the receiver and no receiver key is given, it is refused the same way. With none for the receiver, no key is needed.
 
 **On a device**, the provider wraps each cosignature's content key again to the device key, beside the document's, in the query result's [`agentKey.cosignatureKeys`](./responses.md), and the device opens its statements with its own key. A device sends cosignatures as any sender does: its own answer, signed with its device key, or, for a user who is the originator, the cosignatures it forwards ([Devices](../../features/devices.md#cosignatures-on-a-device)).
+
+#### Timestamps
+
+Since 1.2, in a `1.2.0` artifact only. Every cosignature travels with an RFC 3161 timestamp token from a timestamp authority, over the cosignature's SHA-256. The provider that sends a cosignature asks an authority for its token before it sends: only the hash leaves it, never the statement (`timestampRequest` builds the request, `timestampTokenOf` takes the token from the reply; the SDK makes no network call). The token proves the cosignature existed by the authority's time. It travels in the artifact's `timestamps`, beside `cosignatures`:
+
+```json sketch
+{
+  "version": "1.2.0",
+  "type": "BTPS_EVENT",
+  "cosignatures": [{ "ref": { "…": "…" }, "signer": "alice$client.example", "…": "…" }],
+  "timestamps": [
+    {
+      "cosignatureSha256": "d9c52d5bebc9aed476c08353f22dff5ce033514f43f84447541b8af7f5f512b4",
+      "token": "BASE64-OF-THE-DER-TIMESTAMP-TOKEN"
+    }
+  ],
+  "…": "…"
+}
+```
+
+| Field               | Type                   | Required | What it says                                                                                                        |
+| ------------------- | ---------------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `cosignatureSha256` | SHA-256, lowercase hex | yes      | the cosignature it is for, by its `cosignatureSha256` ([The chain](#the-chain))                                     |
+| `token`             | base64                 | yes      | the DER TimeStampToken, at most 16,384 characters (`BTPS_FIELD_LIMITS.agreement.timestampTokenChars`), over that SHA-256 |
+
+An entry has no other field.
+
+- **Only beside cosignatures, and required with them.** `timestamps` is refused without `cosignatures`, and in a `1.1.0` artifact (`BTP_ERROR_VALIDATION`). An artifact that carries `cosignatures` carries exactly one token for each, and none for anything else, so at most 20. One that does not is refused on receipt with `BTP_ERROR_COSIGNATURE_TIMESTAMP`, not as a validation error. A token that is not base64, or is longer than 16,384 characters, is a validation error (`BTP_ERROR_VALIDATION`).
+- **Who gets it, and who forwards it.** A signer's answer carries the token its provider got for its own cosignature. The originator's forwards carry each token exactly as received, with its cosignature; for its own cosignature, when it is a signer, the token it got itself. On a device, the agent sends them as `event.send`'s `options.timestamps`, beside `options.cosignatures`.
+- **Signed with the envelope.** `timestamps` is an envelope field, covered by the artifact's signature like the rest, so a sender, a device included, holds every token before it signs the artifact.
+- **A token reveals nothing of the statement.** It holds the cosignature's SHA-256, the authority's time and the authority's signature.
+- **An artifact that carries either is stamped `1.2.0`.**
+
+##### What every server checks of a token
+
+Every BTPS server checks the tokens in its signature step, after the cosignatures' signatures, without decrypting anything (`cosignatureTimestampsProblem`). It is part of the protocol and cannot be turned off. An artifact that fails is refused with `BTP_ERROR_COSIGNATURE_TIMESTAMP` (400), the broken rule after a colon in its message and in its reason:
+
+- each cosignature has its token, by its `cosignatureSha256`, and only one;
+- there is no token for a cosignature the artifact does not carry;
+- each token's message imprint is that cosignature's SHA-256;
+- each token is signed by the certificate it carries;
+- that certificate is a timestamp authority's: its one extended key usage is `id-kp-timeStamping`, marked critical (RFC 3161 §2.3);
+- each token's time is no later than the server's clock plus its artifact time window (`maxArtifactAgeSeconds`, 300 seconds by default).
+
+Which authority signed a token is not judged by BTPS: any valid authority's token passes. Whether it chains to a root a reader trusts is a reported fact (`trusted`, from `timestampFacts` and in an evidence bundle), never a refusal.
+
+##### What the receiver checks of a token
+
+`decryptVerify`, for each statement it opens, checks its cosignature's token is beside it and is dated no earlier than the statement's `signedAt` less 300 seconds (`statementTimestampProblem`). Otherwise it refuses with `BTP_ERROR_COSIGNATURE_TIMESTAMP` and no payload. The token's own rules were checked on receipt.
+
+**Compatibility.** An artifact that carries cosignatures without tokens, as earlier 1.2 pre-releases sent, is refused on receipt. 1.1 has no agreements, so nothing a 1.1 provider sends changes.
 
 #### The evidence bundle
 
@@ -1290,6 +1355,7 @@ The shape, shortened; a whole bundle is on [Evidence bundles](../../features/evi
       "fingerprint": "…"
     }
   ],
+  "timestamps": [{ "cosignatureSha256": "…", "token": "…" }],
   "keyChains": [{ "identity": "loans$bank.example", "records": [{ "rotation": { "…": "…" } }] }],
   "arrivals": [{ "cosignatureSha256": "…", "arrivedAt": "…", "receivedBy": "…", "…": "…" }]
 }
@@ -1297,10 +1363,12 @@ The shape, shortened; a whole bundle is on [Evidence bundles](../../features/evi
 
 - **`agreement`** is the opened agreement, attachments included, with `originatorSignature`. **`cosignatures`** are the signers' [cosignatures](#cosignatures), in the order they were taken, as they travelled: a device's with its `delegatedArtifact`. **`statements`** holds each one's opened statement as the exact text it signed: `statements[i]` is the RFC 8785 form of `{ statement, padding }` whose SHA-256 is `cosignatures[i].statementSha256`. **`keys`** holds the public key behind each signature: the originator's, each identity-signed cosignature's, each device's delegator and attestor, each key chain's operator, and the arrivals' signer. A device's own key is its delegation's `agentPubKey`. Its JSON Schema is published at [`/schemas/btps-evidence.schema.json`](pathname:///schemas/btps-evidence.schema.json).
 - **`keyChains`** (optional) holds a signing identity's [key chain](./key-rotation.md#in-an-evidence-bundle), with the operator's signed answer that served it, kept whole. A key whose DNS record is retired is in its identity's chain. **`arrivals`** (optional) holds, for a cosignature, when the bundle's builder received it, signed by the builder then: a time the signer could not set. An arrival names its cosignature by `cosignatureSha256`.
-- **`buildEvidenceBundle`** (`@btps/sdk/trust`) makes one from what the originator holds; a signer's platform makes one from its own copy, the cosignatures in `agreement_complete`, and the statements `decryptVerify` opened from them (`cosigned`).
-- **`verifyEvidenceBundle`** checks it and reports facts, never a verdict: the content's SHA-256, whether the originator's signature is over it, whether each term is the SHA-256 of an attachment as attached, and, for each statement, whether its cosignature's signature holds and with which kind of key (and, for a device, who delegated and attested it), whether its text is exactly the one its cosignature signed (`statementMatches`), whether it names this agreement and its terms, whether it was signed by the deadline, and whether it follows the signers' order. When a statement's text is not the one signed, nothing in it is taken: its `decision` is left out, and its terms and deadline do not hold. What holds of it then (the document it names, its place in the order) is read from its signed cosignature. It names the key each signature was checked with, by identity, selector and fingerprint (`originatorKey`, and each statement's `key`, and for a device its `delegationKey`). `complete` says whether every one of those holds and every signer accepted, once. An answer out of order or late is reported as such, and nothing is refused for it. A key in `keys` counts only when its fingerprint is its own. With `keyChains`, each signing key is also reported against its identity's chain (`originatorKeyChain`, each statement's `keyChain`): whether it was in its window when it signed, and whether it was later rotated away or expired; and each statement's `arrival`. **Every key is the bundle's own unless checked online**: `complete` says the bundle is consistent with the keys it carries, not that each key was its identity's when it signed. Given `online`, `verifyEvidenceBundle` confirms each signing key now as its identity's, by its identity's chain anchored online, or by DNS when there is no chain; `keysConfirmedOnline` is true only when every one is. A key chain fact and an online check never change `complete`.
-- **From the command line:** `npx -p @btps/sdk btps-verify-evidence bundle.json` prints the facts, each key's fingerprint, and whether the keys are confirmed online (`--json` for JSON; `--timestamp-root ca.pem`, repeatable, for the timestamp authorities the reader trusts; `--anchor <fingerprint>`, repeatable, for signing-key fingerprints the reader kept; `--operator <domain>=<fingerprint>`, repeatable, for a domain's operator's fingerprint the reader kept; `--online <identity>`, to check each key now, asking hosts as that identity). It exits `0` when the agreement is complete, `1` when it is not, and `2` when the file is not an evidence bundle.
-- **Trusted timestamps (optional, recommended for agreements).** A provider may add an RFC 3161 timestamp token for a statement: `timestamps: [{ cosignatureSha256, token }]`, where `cosignatureSha256` is its cosignature's ([The chain](#the-chain)) and `token` is the DER TimeStampToken, base64. A token is over the cosignature, which binds the statement. Only that hash is sent to the timestamp authority, never the content (`timestampRequest` builds the request; `timestampTokenOf` takes the token from the authority's reply). A token proves the statement existed by its time, so nobody can make one later and backdate it, and it keeps proving that the signature was made while its key was current after the key rotates; that matters most for a statement signed with a key the provider holds. `verifyEvidenceBundle` reports, for each statement with a token, whether the token's imprint is this statement, whether it is signed by the certificate it carries, its time and authority, whether that certificate is a timestamp authority's (its one extended key usage is `id-kp-timeStamping`, marked critical, as RFC 3161 §2.3 requires), and, given the roots the reader trusts, whether it is trusted: an authority's certificate that chains to one of them or is one of them. A certificate for anything else under a trusted root, such as a TLS server's, is never trusted to timestamp. A timestamp is reported and never changes `complete`. Which authorities to trust is each platform's, and each reader's, choice; getting a token is the platform's job. "Signed by the deadline" is judged by the statement's own `signedAt`, which is the signer's claim; a timestamp from an authority the reader trusts is what gives independent time, its `time` against `acceptance.by`. The reader compares them; it is a fact, and never changes `complete`.
+- **`timestamps`** holds the token each cosignature travelled with ([Timestamps](#timestamps)), as received: one for each cosignature, by its `cosignatureSha256`, base64 of at most 16,384 characters.
+- **`buildEvidenceBundle`** (`@btps/sdk/trust`) makes one from what the originator holds; a signer's platform makes one from its own copy, the cosignatures and tokens in `agreement_complete`, and the statements `decryptVerify` opened from them (`cosigned`). Given the tokens from every artifact that carried them, it keeps one for each of its cosignatures and nothing else.
+- **The same for every party.** Once an agreement is complete, every party holds the same agreement, cosignatures, statements and tokens, so the bundles they build agree, on any provider. `arrivals` are the builder's own facts and are not part of what is shared.
+- **`verifyEvidenceBundle`** checks it and reports facts, never a verdict: the content's SHA-256, whether the originator's signature is over it, whether each term is the SHA-256 of an attachment as attached, and, for each statement, whether its cosignature's signature holds and with which kind of key (and, for a device, who delegated and attested it), whether its text is exactly the one its cosignature signed (`statementMatches`), whether it names this agreement and its terms, whether it was signed by the deadline, and whether it follows the signers' order. Since 1.2 it also reports each signer's entry in the agreement (`name`, and `email` for an email signer), the name the signer gave in its own statement (`signedName`), and, for an email signer, whether it gave one (`nameGiven`). When a statement's text is not the one signed, nothing in it is taken: its `decision` is left out, and its terms and deadline do not hold. What holds of it then (the document it names, its place in the order) is read from its signed cosignature. It names the key each signature was checked with, by identity, selector and fingerprint (`originatorKey`, and each statement's `key`, and for a device its `delegationKey`). `complete` says whether every one of those holds, every signer accepted, once, and, since 1.2, every email signer named itself. An answer out of order or late is reported as such, and nothing is refused for it. A key in `keys` counts only when its fingerprint is its own. With `keyChains`, each signing key is also reported against its identity's chain (`originatorKeyChain`, each statement's `keyChain`): whether it was in its window when it signed, and whether it was later rotated away or expired; and each statement's `arrival`. **Every key is the bundle's own unless checked online**: `complete` says the bundle is consistent with the keys it carries, not that each key was its identity's when it signed. Given `online`, `verifyEvidenceBundle` confirms each signing key now as its identity's, by its identity's chain anchored online, or by DNS when there is no chain; `keysConfirmedOnline` is true only when every one is. A key chain fact and an online check never change `complete`.
+- **From the command line:** `npx -p @btps/sdk btps-verify-evidence bundle.json` prints the facts, each signer with its entry's name and email (an email signer with the name it signed with), each token's authority, each key's fingerprint, and whether the keys are confirmed online (`--json` for JSON; `--timestamp-root ca.pem`, repeatable, for the timestamp authorities the reader trusts; `--anchor <fingerprint>`, repeatable, for signing-key fingerprints the reader kept; `--operator <domain>=<fingerprint>`, repeatable, for a domain's operator's fingerprint the reader kept; `--online <identity>`, to check each key now, asking hosts as that identity). It exits `0` when the agreement is complete, `1` when it is not, and `2` when the file is not an evidence bundle.
+- **Trusted timestamps.** Since 1.2, every cosignature travels with its RFC 3161 token ([Timestamps](#timestamps)), and the bundle keeps them in `timestamps: [{ cosignatureSha256, token }]`, where `cosignatureSha256` is its cosignature's ([The chain](#the-chain)) and `token` is the DER TimeStampToken, base64. A token is over the cosignature, which binds the statement. Only that hash was sent to the timestamp authority, never the content. A token proves the statement existed by its time, so nobody can make one later and backdate it, and it keeps proving that the signature was made while its key was current after the key rotates; that matters most for a statement signed with a key the provider holds. `verifyEvidenceBundle` reports, for each statement with a token, whether the token's imprint is this statement, whether it is signed by the certificate it carries, its time and authority, whether that certificate is a timestamp authority's (its one extended key usage is `id-kp-timeStamping`, marked critical, as RFC 3161 §2.3 requires), and, given the roots the reader trusts, whether it is trusted: an authority's certificate that chains to one of them or is one of them. A certificate for anything else under a trusted root, such as a TLS server's, is never trusted to timestamp. A timestamp is reported and never changes `complete`. Every server checked each token on receipt, but which authorities to trust is each reader's choice: BTPS judges none. "Signed by the deadline" is judged by the statement's own `signedAt`, which is the signer's claim; a timestamp from an authority the reader trusts is what gives independent time, its `time` against `acceptance.by`. The reader compares them; it is a fact, and never changes `complete`.
 - **What it cannot know offline:** whether each key really was its identity's when it signed, unless the reader kept a fingerprint of one of its identity's keys (an anchor), and whether a device's delegator or attestor is its domain's operator. Both are facts a reader may confirm online, through the identity's key chain and DNS. The bundle embeds the keys, and their chains, so that it checks without.
 - **Privacy, by design.** An agreement only ever travels encrypted to its own signers. A bundle is a file a party chooses to create and disclose; whoever receives it sees everything in it, because a dispute is about exactly that. BTPS never publishes a bundle.
 

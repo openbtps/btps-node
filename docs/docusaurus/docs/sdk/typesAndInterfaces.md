@@ -371,6 +371,7 @@ type BtpsAgentCommandOptions = BTPCryptoOptions & {
   renews?: string; // trust.request, since 1.2: the requestId of the trust the user ended
   granted?: BTPPermissionName[]; // trust.respond
   cosignatures?: BTPCosignature[]; // since 1.2: event.send only
+  timestamps?: BTPCosignatureTimestamp[]; // since 1.2: event.send only, beside cosignatures
 };
 
 interface BTPSyncOf {
@@ -388,6 +389,7 @@ interface BTPSyncOf {
 - `renews`: Since 1.2, on `trust.request` only: the `requestId` of the trust the user ended, asked for again, at most 100 characters and never with `change`. See [Renewing a trust](../protocol/specifications/transporter-artifact.md#renewing-a-trust)
 - `granted`, `entityType`: Since 1.2, on `trust.respond`, when accepting: the names granted, and what owns the user's address. An answer granting a `detail:` name also needs `encryption`: details are never in the clear
 - `cosignatures`: Since 1.2, on `event.send` only, and refused elsewhere: the [cosignatures](../protocol/specifications/transporter-artifact.md#cosignatures) the event carries on its envelope, 1 to 20, as `cosign` makes them. Whatever the protocol allows: the device's own answer (signed with the device key, no `selector`, its statement's `artifactId` the event's `id`), or, when the device's user is the originator, the cosignatures it forwards. The receiving server checks them as it checks any sender's
+- `timestamps`: Since 1.2, on `event.send` only, and only beside `cosignatures`: one RFC 3161 timestamp token for each cosignature, by its `cosignatureSha256` ([Timestamps](../protocol/specifications/transporter-artifact.md#timestamps)). Required with them: the agent refuses `cosignatures` without one token for each before sending, and the receiving server refuses a missing or invalid token (`BTP_ERROR_COSIGNATURE_TIMESTAMP`). For the device's own cosignature, get its token (`timestampRequest`, `timestampTokenOf`) before sending; forward each other token exactly as received. The device signs the artifact, so it holds every token before it sends
 - Each of these is set on the envelope and stamps the artifact `1.2.0`. The built artifact is checked as its provider will check it, so a request that names a permission that is not the protocol's is refused before it is sent (`BTP_ERROR_VALIDATION`, naming the rule)
 
 ### BTPConnection
@@ -1610,6 +1612,11 @@ interface BTPVerificationFacts {
 // Since 1.2: see Agreement on the Transporter Artifact page
 type BTPAgreementRef = { originator: string; id: string; contentSha256: string };
 
+// Since 1.2, one entry of an agreement's acceptance.signers has no exported name of its own:
+// BTPAgreementDoc['acceptance']['signers'][number] is { address: string; name?: string; email?: string }.
+// name: the signer's legal name, plain text, 1 to 200. email: RFC 5321, lower case, at most 254;
+// an entry with an email is an email signer's, whose statement carries its name.
+
 type BTPAgreementStatement = {
   agreement: BTPAgreementRef;
   terms: string[];
@@ -1618,6 +1625,7 @@ type BTPAgreementStatement = {
   decision: 'accepted' | 'declined';
   signedAt: string;
   previous?: string; // in a sequential agreement: the cosignatureSha256 of the cosignature before it
+  name?: string; // since 1.2: the signer's own legal name, plain text, 1 to 200; required of an email signer
   visualSignature?: BTPVisualSignature; // on an acceptance only
   consent?: BTPElectronicConsent; // on an acceptance only
   viewedAt?: string; // when the signer first viewed the agreement, no later than signedAt
@@ -1671,6 +1679,11 @@ type BTPCosignature = {
   | { selector?: never; delegatedArtifact?: never } // a device's, in the delegated artifact that first delivers it
 );
 
+// Since 1.2: an RFC 3161 TimeStampToken, base64 (at most 16,384 characters), over a cosignature's
+// cosignatureSha256. It travels beside the cosignature, in the artifact's timestamps, and is kept beside
+// it in an evidence bundle. Every BTPS server checks it on receipt (cosignatureTimestampsProblem).
+type BTPCosignatureTimestamp = { cosignatureSha256: string; token: string };
+
 // One party a cosignature's statement is encrypted to
 type BTPCosignatureRecipient = {
   identity: string;
@@ -1719,7 +1732,7 @@ type BTPEvidenceBundle = {
   cosignatures: BTPCosignature[]; // as they travelled, in order
   statements: string[]; // statements[i] is cosignatures[i]'s opened statement, as the exact text it signed
   keys: { identity: string; selector: string; publicKey: string; fingerprint: string }[];
-  timestamps?: { cosignatureSha256: string; token: string }[]; // RFC 3161 tokens, base64
+  timestamps?: BTPCosignatureTimestamp[]; // the RFC 3161 tokens the cosignatures travelled with, one each
   keyChains?: BTPEvidenceKeyChain[];
   arrivals?: BTPEvidenceArrival[];
 };
@@ -1729,7 +1742,8 @@ type BTPEvidenceFacts = {
   contentSha256: string;
   originatorSignatureValid: boolean;
   originatorKey: BTPEvidenceKey; // the key it was checked with, from the bundle
-  keysConfirmedOnline: false; // every key is the bundle's own, never looked up online
+  originatorKeyChain?: BTPEvidenceKeyChainFacts; // that key against the originator's chain, when the bundle has one
+  keysConfirmedOnline: boolean; // false unless checked online: then true when every signing key is confirmed
   termsAttached: boolean;
   statements: {
     signatureValid: boolean; // its cosignature is signed by its signer's key, or a device its delegation vouches for
@@ -1738,6 +1752,10 @@ type BTPEvidenceFacts = {
     attestedBy?: string; // and its attestor, if any
     statementMatches: boolean; // its text is exactly the one its cosignature signed
     signer: string;
+    name?: string; // since 1.2: the signer's legal name, from its entry in the agreement
+    email?: string; // since 1.2: the signer's email, from its entry: an email signer only
+    signedName?: string; // since 1.2: the name it gave in its own opened statement
+    nameGiven?: boolean; // since 1.2, an email signer only: its statement carries its own name
     decision?: 'accepted' | 'declined'; // absent when its text is not the one signed
     key: BTPEvidenceKey; // the signer's identity key, or its device's key
     delegationKey?: BTPEvidenceKey; // for a device: the key its delegation was checked with
@@ -1749,7 +1767,7 @@ type BTPEvidenceFacts = {
     arrival?: { at: string; receivedBy: string; signatureValid: boolean };
     keyChain?: BTPEvidenceKeyChainFacts;
   }[];
-  complete: boolean; // every fact holds against the bundle's own keys, and every signer accepted, once; never a timestamp
+  complete: boolean; // every fact holds against the bundle's own keys, every signer accepted, once, and every email signer named itself; never a timestamp
 };
 
 // A key a signature was checked with, as the bundle holds it; no fingerprint when it has no usable key
@@ -1855,6 +1873,7 @@ interface BTPTransporterArtifact {
   documentType?: BTPDocumentType; // BTPS_DOC under a trust with permissions
   details?: BTPDetailPermission[]; // since 1.2, DETAILS_CHANGED, DETAILS_REQ and DETAILS_RES only: the names it is about
   cosignatures?: BTPCosignature[]; // since 1.2, a 1.2.0 BTPS_EVENT only: signed statements, 1 to 20, checked on receipt
+  timestamps?: BTPCosignatureTimestamp[]; // since 1.2, beside cosignatures only and required with them: one RFC 3161 token each, checked on receipt
 }
 ```
 
